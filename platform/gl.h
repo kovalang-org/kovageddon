@@ -7,5 +7,7 @@
 #else
 #include "external/glad.h"   // raylib's loader: raylib itself defines the function pointers
 #define SWARM_GLSL "#version 330 core\n"
+#undef glDepthRangef
+#define glDepthRangef(a, b) glDepthRange(a, b)   // the other needs 4.1
 #endif
 #endif

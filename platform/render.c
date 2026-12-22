@@ -16,7 +16,8 @@
 #define TRAIL_SIZE 768
 #define LIGHT_SIZE 256
 #define WAVE_SIZE 256
-#define FLOOR_N 200
+#define GLOSS_SIZE 512
+#define FLOOR_N 100
 #define PILLARS 420
 #define DUST 500
 #define ROW (INST*4)
@@ -34,17 +35,17 @@ const Quality QUALITY[QUALITIES] = {
 };
 
 static struct {
-    GLuint shape, floorp, ring, spark, tail, fire, halo, light, trailp, wave, back, dust, down, upp, fade, final, hud;
+    GLuint shape, floorp, ring, spark, tail, fire, halo, light, trailp, wave, gloss, noise, sky, back, dust, down, down1, upp, fade, final, hud;
     GLuint vao_floor, vao_back, vbo_floor, ibo_floor, vbo_back; int floor_n, wave_at; float wave_t; Quality q; int quality;
     Target wave_t2[2];
     GLuint vao_shape, vao_quad, vao_halo, vao_hud, vbo_mesh, vbo_quad, vbo_inst, vbo_halo, vbo_hud;
     Range mesh[KINDS + 1];
-    Target scene, out, hudt, light_t, trail_tex, bloom[LEVELS];
+    Target scene, out, gloss_t, gloss_b, noise_t, hudt, light_t, trail_tex, bloom[LEVELS];
     GLuint ms_fbo, ms_col, ms_dep, dep;
     int w, h, sw, sh, levels;
     GLenum hdr_i, hdr_f, hdr_t;
     float *sorted; int cap;
-    int first[KINDS + 1];
+    int first[KINDS + 1], seen[KINDS];      // within each kind, those in view come first
     float trail[TRAIL][2]; int trail_n; float trail_t;
     View v; Mat vp; float eye[3], right[3], up[3], fwd[3], tan_half, px_world;
     char desc[256];
@@ -85,7 +86,15 @@ static GLuint program(const char *src, const char *defs) {
     glDeleteShader(v); glDeleteShader(f);
     return p;
 }
-static GLint loc(GLuint p, const char *n) { return glGetUniformLocation(p, n); }
+// Asking WebGL for a location crosses to the GPU process, so each is asked for once. Names are literals: the pointer is the key.
+static GLint loc(GLuint p, const char *n) {
+    static struct { const char *n; GLuint p; GLint at; } seen[1024]; unsigned h = (unsigned)((uintptr_t)n*31 + p*977u);
+    for (int i = 0; i < 1024; i++) {
+        unsigned k = (h + (unsigned)i) & 1023; if (seen[k].n == n && seen[k].p == p) return seen[k].at;
+        if (!seen[k].n) { seen[k].n = n; seen[k].p = p; return seen[k].at = glGetUniformLocation(p, n); }
+    }
+    return glGetUniformLocation(p, n);
+}
 static void u1(GLuint p, const char *n, float x) { glUniform1f(loc(p, n), x); }
 static void u2(GLuint p, const char *n, float x, float y) { glUniform2f(loc(p, n), x, y); }
 static void u3(GLuint p, const char *n, const float *v) { glUniform3fv(loc(p, n), 1, v); }
@@ -214,14 +223,15 @@ static void instance_attribs(int first) {
 
 static float rnd01(unsigned *s) { *s = *s*1664525u + 1013904223u; return (float)(*s >> 8)/16777216.0f; }
 
+static void full_quad(void);
 bool render_init(void) {
     R.shape = program(SH_SHAPE, SH_COMMON); R.floorp = program(SH_FLOOR, SH_COMMON); R.ring = program(SH_RING, "");
-    R.spark = program(SH_SPARK, SH_COMMON); R.tail = program(SH_SPARK, "#define TAIL\n" SH_COMMON); R.fire = program(SH_FIRE, "");
+    R.spark = program(SH_SPARK, SH_COMMON); R.tail = program(SH_SPARK, "#define TAIL\n" SH_COMMON); R.fire = program(SH_FIRE, ""); R.noise = program(SH_FIRE, "#define NOISE\n");
     R.halo = program(SH_HALO, ""); R.light = program(SH_LIGHT, "#define LIGHT\n"); R.trailp = program(SH_LIGHT, "");
-    R.wave = program(SH_WAVE, SH_COMMON); R.back = program(SH_BACK, SH_COMMON); R.dust = program(SH_BACK, "#define DUST\n" SH_COMMON);
-    R.down = program(SH_POST, "#define DOWN\n"); R.upp = program(SH_POST, "#define UP\n");
+    R.wave = program(SH_WAVE, SH_COMMON); R.sky = program(SH_POST, "#define SKY\n"); R.gloss = program(SH_GLOSS, SH_COMMON); R.back = program(SH_BACK, SH_COMMON); R.dust = program(SH_BACK, "#define DUST\n" SH_COMMON);
+    R.down = program(SH_POST, "#define DOWN\n"); R.down1 = program(SH_POST, "#define DOWN\n#define FIRST\n"); R.upp = program(SH_POST, "#define UP\n");
     R.fade = program(SH_POST, "#define FADE\n"); R.final = program(SH_POST, "#define FINAL\n"); R.hud = program(SH_HUD, "");
-    if (!R.tail || !R.fire || !R.trailp || !R.wave || !R.back || !R.dust || !R.shape || !R.floorp || !R.ring || !R.spark || !R.halo || !R.light || !R.down || !R.upp || !R.fade || !R.final || !R.hud) return false;
+    if (!R.noise || !R.sky || !R.gloss || !R.tail || !R.fire || !R.trailp || !R.wave || !R.back || !R.dust || !R.shape || !R.floorp || !R.ring || !R.spark || !R.halo || !R.light || !R.down || !R.down1 || !R.upp || !R.fade || !R.final || !R.hud) return false;
     build_meshes();
     const float quad[] = { -1,-1, 1,-1, -1,1, 1,1 };
     glGenBuffers(1, &R.vbo_quad); glBindBuffer(GL_ARRAY_BUFFER, R.vbo_quad); glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
@@ -277,6 +287,16 @@ bool render_init(void) {
     if (!half) target_make(&R.light_t, LIGHT_SIZE, LIGHT_SIZE, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
     target_make(&R.trail_tex, TRAIL_SIZE, TRAIL_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
     for (int i = 0; i < 2; i++) target_make(&R.wave_t2[i], WAVE_SIZE, WAVE_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
+    // the floor's lighting in two colour attachments of one framebuffer
+    target_make(&R.gloss_b, GLOSS_SIZE, GLOSS_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
+    target_make(&R.gloss_t, GLOSS_SIZE, GLOSS_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, R.gloss_b.tex, 0);
+    glDrawBuffers(2, (const GLenum[]){ GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 });
+    // the fire's noise, hashed once
+    target_make(&R.noise_t, 256, 256, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glViewport(0, 0, 256, 256); glUseProgram(R.noise);
+    glBindVertexArray(R.vao_quad); glBindBuffer(GL_ARRAY_BUFFER, R.vbo_inst); glBufferData(GL_ARRAY_BUFFER, ROW, NULL, GL_STREAM_DRAW); full_quad();
     R.wave_at = half ? 0 : -1;                                    // no float targets: a flat floor
     glDeleteTextures(1, &t.tex); glDeleteFramebuffers(1, &t.fbo);
     while (glGetError() != GL_NO_ERROR) {}
@@ -365,14 +385,21 @@ void render_unproject(float px, float py, float *x, float *y) {
 }
 
 // ---- frame
+// Whether any of a solid can be in the picture: mirrored, lifted by a wave, or trailing its tail.
+static bool in_view(const float *p) {
+    const float *m = R.vp.m; float rad = 4*p[4] + 3.5f, fy = 1/R.tan_half, fx = fy*(float)R.h/(float)R.w;
+    float x = m[0]*p[0] + m[4]*p[1] + m[8]*p[2] + m[12], y = m[1]*p[0] + m[5]*p[1] + m[9]*p[2] + m[13], w = m[3]*p[0] + m[7]*p[1] + m[11]*p[2] + m[15] + rad;
+    return fabsf(x) <= w + rad*fx && fabsf(y) <= w + rad*fy;
+}
 static void sort_instances(const float *in, int n) {
     if (n > R.cap) { R.cap = n + n/2 + 1024; R.sorted = realloc(R.sorted, (size_t)R.cap*ROW); }
     int cnt[KINDS] = {0};
     for (int i = 0; i < n; i++) { int k = (int)in[i*INST + 5]; if (k >= 0 && k < KINDS) cnt[k]++; }
     R.first[0] = 0;
     for (int k = 0; k < KINDS; k++) R.first[k + 1] = R.first[k] + cnt[k];
-    int at[KINDS]; memcpy(at, R.first, sizeof at);
-    for (int i = 0; i < n; i++) { int k = (int)in[i*INST + 5]; if (k >= 0 && k < KINDS) memcpy(R.sorted + INST*at[k]++, in + i*INST, ROW); }
+    int at[KINDS], end[KINDS]; memcpy(at, R.first, sizeof at); memcpy(end, R.first + 1, sizeof end);
+    for (int i = 0; i < n; i++) { const float *p = in + i*INST; int k = (int)p[5]; if (k >= 0 && k < KINDS) memcpy(R.sorted + INST*(in_view(p) ? at[k]++ : --end[k]), p, ROW); }
+    for (int k = 0; k < KINDS; k++) R.seen[k] = at[k] - R.first[k];
 }
 static void common_maps(GLuint p) {
     utex(p, "u_light", 0, R.light_t.tex); utex(p, "u_trail", 1, R.trail_tex.tex); utex(p, "u_wave", 2, R.wave_t2[R.wave_at < 0 ? 0 : R.wave_at].tex);
@@ -382,17 +409,14 @@ static void scene_uniforms(GLuint p) {
     glUseProgram(p); glUniformMatrix4fv(loc(p, "u_vp"), 1, GL_FALSE, R.vp.m); glUniform3fv(loc(p, "u_eye"), 1, R.eye);
     u1(p, "u_time", R.v.time); u1(p, "u_px", R.px_world); u1(p, "u_arena", R.v.arena);
 }
-static void draw_quads(int kind_a, int kind_b) {
-    int first = R.first[kind_a], n = R.first[kind_b + 1] - first;
-    if (n <= 0) return;
-    glBindVertexArray(R.vao_quad); instance_attribs(first); glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
-}
+static void quads(int first, int n) { if (n > 0) { glBindVertexArray(R.vao_quad); instance_attribs(first); glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n); } }
+static void draw_quads(int kind_a, int kind_b) { quads(R.first[kind_a], R.first[kind_b + 1] - R.first[kind_a]); }
 static void full_quad(void) { glBindVertexArray(R.vao_quad); glBindBuffer(GL_ARRAY_BUFFER, R.vbo_inst); instance_attribs(0); glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1); }
 static void draw_shapes(bool mirror) {
     scene_uniforms(R.shape); common_maps(R.shape); u1(R.shape, "u_mirror", mirror);
     glBindVertexArray(R.vao_shape);
     for (int k = 0; k < KINDS; k++) {
-        int n = R.first[k + 1] - R.first[k];
+        int n = R.seen[k];
         if (!R.mesh[k].count || !n || (mirror && k == KIND_SHARD)) continue;
         instance_attribs(R.first[k]);
         glDrawArraysInstanced(GL_TRIANGLES, R.mesh[k].first, R.mesh[k].count, n);
@@ -447,6 +471,14 @@ static void draw_halos(void) {
     glDrawArrays(GL_TRIANGLES, 0, hvn);
 }
 
+// Tells the driver that what is there needn't be kept, or loaded before it is drawn over: phones save the memory traffic; desktop GL before 4.3 has no such call.
+static void discard_target(GLenum which, bool depth, bool colour) {
+#ifndef __EMSCRIPTEN__
+    if (!glInvalidateFramebuffer) return;
+#endif
+    glInvalidateFramebuffer(which, depth && colour ? 2 : 1, (const GLenum[]){ depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 });
+}
+
 // What each pass costs on the GPU, for --perf. Desktop only.
 #ifndef __EMSCRIPTEN__
 double render_ms[PASSES]; bool render_timed; static GLuint marks[PASSES + 1];
@@ -493,65 +525,79 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     glUseProgram(R.trailp); u1(R.trailp, "u_half", half); u1(R.trailp, "u_gain", 1 - keep); glBlendFunc(GL_ONE, GL_ONE);
     draw_quads(0, SWARM_KIND_SPARK); draw_quads(SWARM_KIND_SHIELDED, SWARM_KIND_SHIELDED); draw_quads(KIND_FIRE, KIND_FIRE);
 
+    // what of the floor's look is smooth, worked out per cell of a map instead of per pixel
+    glDisable(GL_BLEND);
+    float lo[2] = { half, half }, hi[2] = { -half, -half };         // only the part in view
+    for (int i = 0; i < 4; i++) { float p[2]; render_unproject(i & 1 ? (float)R.w : 0, i & 2 ? (float)R.h : 0, p, p + 1); for (int k = 0; k < 2; k++) { lo[k] = fminf(lo[k], p[k]); hi[k] = fmaxf(hi[k], p[k]); } }
+    for (int k = 0; k < 2; k++) { lo[k] = clampf((lo[k] - 4)/half*.5f + .5f, 0, 1)*GLOSS_SIZE; hi[k] = clampf((hi[k] + 4)/half*.5f + .5f, 0, 1)*GLOSS_SIZE; }
+    glEnable(GL_SCISSOR_TEST); glScissor((int)lo[0], (int)lo[1], (int)(hi[0] - lo[0]) + 1, (int)(hi[1] - lo[1]) + 1);
+    float px = v->player_on ? v->player_x : 1e4f;
+    glBindFramebuffer(GL_FRAMEBUFFER, R.gloss_t.fbo); glViewport(0, 0, GLOSS_SIZE, GLOSS_SIZE); glUseProgram(R.gloss); common_maps(R.gloss);
+    u3(R.gloss, "u_eye", R.eye); u3(R.gloss, "u_c_floor", world.floor); u3(R.gloss, "u_c_sheen", world.sheen); u2(R.gloss, "u_player", px, v->player_y); full_quad();
+    glDisable(GL_SCISSOR_TEST);
+
     mark(1);
     // scene
     glBindFramebuffer(GL_FRAMEBUFFER, R.ms_fbo ? R.ms_fbo : R.scene.fbo); glViewport(0, 0, R.sw, R.sh);
-    glClearColor(world.sky[0], world.sky[1], world.sky[2], 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);   // black is much the cheapest to clear to
+    // Front to back, so that what is hidden isn't shaded. Layers don't meet in depth: each has its own slice of the range.
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDisable(GL_BLEND);
+    glDepthRangef(0, .4f); draw_shapes(false);
+    mark(2);
+    glDepthRangef(.6f, 1);
+    scene_uniforms(R.floorp); common_maps(R.floorp); utex(R.floorp, "u_gloss_a", 3, R.gloss_t.tex); utex(R.floorp, "u_gloss_b", 4, R.gloss_b.tex);
+    u3(R.floorp, "u_c_grid", world.grid); u3(R.floorp, "u_c_rim", world.rim); u1(R.floorp, "u_danger", v->danger); u1(R.floorp, "u_hurt", v->hurt);
+    glBindVertexArray(R.vao_floor); glDrawElements(GL_TRIANGLES, R.floor_n, GL_UNSIGNED_SHORT, 0);
     scene_uniforms(R.back); common_maps(R.back); u3(R.back, "u_c_face", world.face); u3(R.back, "u_c_edge", world.edge); u3(R.back, "u_c_win_a", world.window_a); u3(R.back, "u_c_win_b", world.window_b);
     glBindVertexArray(R.vao_back); glBindBuffer(GL_ARRAY_BUFFER, R.vbo_mesh); glEnableVertexAttribArray(1);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 36, 0); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 36, (const char *)0 + 12);
     glBindBuffer(GL_ARRAY_BUFFER, R.vbo_back); glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 16, 0);
     glDrawArraysInstanced(GL_TRIANGLES, R.mesh[KINDS].first, R.mesh[KINDS].count, PILLARS);
-    // the disc hides what is below it, then its own gloss is added over the mirrored swarm
-    scene_uniforms(R.floorp); common_maps(R.floorp); u3(R.floorp, "u_c_floor", world.floor); u3(R.floorp, "u_c_sheen", world.sheen); u3(R.floorp, "u_c_grid", world.grid); u3(R.floorp, "u_c_rim", world.rim);
-    u1(R.floorp, "u_danger", v->danger); u1(R.floorp, "u_hurt", v->hurt); u2(R.floorp, "u_player", v->player_on ? v->player_x : 1e4f, v->player_y);
-    glBindVertexArray(R.vao_floor); glDrawElements(GL_TRIANGLES, R.floor_n, GL_UNSIGNED_SHORT, 0);
-    mark(2);
-    if (R.q.mirror) {
-        glClear(GL_DEPTH_BUFFER_BIT); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); draw_shapes(true);
-    }
-    glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glClear(GL_DEPTH_BUFFER_BIT);
+    glUseProgram(R.sky); u3(R.sky, "u_sky", world.sky); full_quad();
     mark(3);
+    // the mirrored swarm is added over the floor
+    glEnable(GL_BLEND);
+    if (R.q.mirror) { glDepthRangef(.5f, .6f); glBlendFunc(GL_ONE, GL_ONE); draw_shapes(true); }
+    mark(4);
+    glDepthRangef(.45f, .45f); glDepthMask(GL_FALSE); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     int nr = R.first[SWARM_KIND_RING + 1] - R.first[SWARM_KIND_RING], ns = R.first[SWARM_KIND_SPARK + 1] - R.first[SWARM_KIND_SPARK], nf = R.first[KIND_FIRE + 1] - R.first[KIND_FIRE];
     scene_uniforms(R.ring); u1(R.ring, "u_gain", 1/(1 + (float)nr*.012f));
     draw_quads(SWARM_KIND_RING, SWARM_KIND_RING);
     u1(R.ring, "u_gain", 1); draw_quads(SWARM_KIND_CHARGE, SWARM_KIND_CHARGE);
-    if (R.q.tails) { scene_uniforms(R.tail); common_maps(R.tail); u1(R.tail, "u_gain", 1); draw_quads(SWARM_KIND_CHASER, SWARM_KIND_BRUTE); draw_quads(SWARM_KIND_SHIELDED, SWARM_KIND_SHIELDED); }
-    mark(4);
-    glEnable(GL_DEPTH_TEST); glDisable(GL_BLEND);
-    draw_shapes(false);
+    if (R.q.tails) { scene_uniforms(R.tail); common_maps(R.tail); u1(R.tail, "u_gain", 1); for (int k = SWARM_KIND_CHASER; k <= SWARM_KIND_SHIELDED; k++) if (k <= SWARM_KIND_BRUTE || k == SWARM_KIND_SHIELDED) quads(R.first[k], R.seen[k]); }
     mark(5);
-    glEnable(GL_BLEND); glDepthMask(GL_FALSE);
+    glDepthRangef(0, .4f);
     scene_uniforms(R.spark); u1(R.spark, "u_gain", .20f + .80f/(1 + (float)ns*.0011f));
     draw_quads(SWARM_KIND_SPARK, SWARM_KIND_SPARK);
+    glDisable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDepthRangef(0, 1);
     mark(6);
-    glDisable(GL_DEPTH_TEST);
-    scene_uniforms(R.fire); glUniform3fv(loc(R.fire, "u_right"), 1, R.right); glUniform3fv(loc(R.fire, "u_up"), 1, R.up); u1(R.fire, "u_gain", 1/(1 + (float)nf*.0012f));
-    draw_quads(KIND_FIRE, KIND_FIRE);
+    // What is left has no depth and no edges: blending it over the resolved picture gives the same, at one sample a pixel.
+    if (R.ms_fbo) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, R.ms_fbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, R.scene.fbo); glDisable(GL_BLEND);
+        glBlitFramebuffer(0, 0, R.sw, R.sh, 0, 0, R.sw, R.sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        discard_target(GL_READ_FRAMEBUFFER, true, true); glBindFramebuffer(GL_FRAMEBUFFER, R.scene.fbo); glEnable(GL_BLEND);
+    }
     mark(7);
+    scene_uniforms(R.fire); u3(R.fire, "u_right", R.right); u3(R.fire, "u_up", R.up); u1(R.fire, "u_gain", 1/(1 + (float)nf*.0012f)); utex(R.fire, "u_noise", 0, R.noise_t.tex);
+    draw_quads(KIND_FIRE, KIND_FIRE);
     scene_uniforms(R.dust); u3(R.dust, "u_c_dust", world.dust); glBlendFunc(GL_ONE, GL_ONE);
     glBindVertexArray(R.vao_back); glDisableVertexAttribArray(1); glBindBuffer(GL_ARRAY_BUFFER, R.vbo_quad); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, 0);
     glBindBuffer(GL_ARRAY_BUFFER, R.vbo_back); glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 16, (const char *)0 + PILLARS*16);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, DUST);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); draw_halos();
-    glDepthMask(GL_TRUE); glDisable(GL_BLEND);
-    if (R.ms_fbo) {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, R.ms_fbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, R.scene.fbo);
-        glBlitFramebuffer(0, 0, R.sw, R.sh, 0, 0, R.sw, R.sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    }
+    glDisable(GL_BLEND); if (!R.ms_fbo) discard_target(GL_FRAMEBUFFER, true, false);
 
     mark(8);
     // bloom
-    glUseProgram(R.down); Target *src = &R.scene;
+    Target *src = &R.scene;
     for (int i = 0; i < R.levels; i++) {
         Target *d = &R.bloom[i]; glBindFramebuffer(GL_FRAMEBUFFER, d->fbo); glViewport(0, 0, d->w, d->h);
-        utex(R.down, "u_tex", 0, src->tex); u2(R.down, "u_texel", 1.0f/(float)src->w, 1.0f/(float)src->h); u1(R.down, "u_k", i == 0 ? 1 : 0);
+        GLuint p = i == 0 ? R.down1 : R.down; glUseProgram(p); discard_target(GL_FRAMEBUFFER, false, true);
+        utex(p, "u_tex", 0, src->tex); u2(p, "u_texel", 1.0f/(float)src->w, 1.0f/(float)src->h);
         full_quad(); src = d;
     }
     glUseProgram(R.upp); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    for (int i = R.levels - 1; i > 0; i--) {
+    for (int i = R.levels - 1; i > 1; i--) {
         Target *s = &R.bloom[i], *d = &R.bloom[i - 1]; glBindFramebuffer(GL_FRAMEBUFFER, d->fbo); glViewport(0, 0, d->w, d->h);
         utex(R.upp, "u_tex", 0, s->tex); u2(R.upp, "u_texel", 1.0f/(float)s->w, 1.0f/(float)s->h); u1(R.upp, "u_k", .58f);
         full_quad();
@@ -573,7 +619,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     // composite
     glBindFramebuffer(GL_FRAMEBUFFER, to_image ? R.out.fbo : 0); glViewport(0, 0, R.w, R.h);
     GLuint p = R.final; glUseProgram(p);
-    utex(p, "u_tex", 0, R.scene.tex); utex(p, "u_bloom", 1, R.bloom[0].tex); utex(p, "u_hud", 2, R.hudt.tex);
+    utex(p, "u_tex", 0, R.scene.tex); utex(p, "u_bloom", 1, R.bloom[0].tex); utex(p, "u_hud", 2, R.hudt.tex); utex(p, "u_bloom2", 3, R.bloom[R.levels > 1 ? 1 : 0].tex);
     u1(p, "u_k", .50f + .15f*v->flash); u1(p, "u_ca", v->ca); u1(p, "u_flash", v->flash); u1(p, "u_dim", v->dim); u1(p, "u_hurt", v->hurt);
     u1(p, "u_time", v->time); u1(p, "u_aspect", (float)R.w/(float)R.h); u1(p, "u_drain", v->drain);
     glUniform3fv(loc(p, "u_eye"), 1, R.eye); glUniform3fv(loc(p, "u_fwd"), 1, R.fwd); glUniform3fv(loc(p, "u_right"), 1, R.right); glUniform3fv(loc(p, "u_up"), 1, R.up); u1(p, "u_tan", R.tan_half);

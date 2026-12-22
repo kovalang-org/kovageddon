@@ -1,0 +1,208 @@
+import std::math
+
+// Dooms an enemy: it stops, swells and blows up after `fuse` steps.
+fn (g: mut Game)->ignite(i: usize, energy: f32, hop: u32, fuse: i32) {
+    let e: mut Enemy = mut g.crowd.list[i]
+    e.fuse = math::max(fuse, 1)
+    e.energy = math::clamp(energy, 0.0, 1.0)
+    e.hop = hop
+    e.heat = 1.0
+}
+
+// The one blast. Enemies further out go later, so the wave starts at the player.
+fn (g: mut Game)->detonate(charge: f32, forced: bool) {
+    let x: f32 = g.player.x
+    let y: f32 = g.player.y
+    let reach: f32
+    let energy: f32
+    if forced {
+        reach = FORCED_REACH
+        energy = FORCED_ENERGY
+    } else {
+        reach = blast_radius(charge)
+        energy = 0.4 + 0.6 * charge
+    }
+    g.act = ACT_CHAIN
+    g.act_tick = g.stage_tick
+    g.chain = Chain{ linger: CHAIN_LINGER, x: x, y: y, .. }
+    g->shock(x, y, reach, 1.0 + 3.0 * charge, energy)
+    let tint = Tint{ r: 0.55, g: 0.95, b: 1.0 }
+    g.fx->ring(x, y, reach * 4.2, 0.45, 1.0 + charge, tint)
+    g.fx->ring(x, y, reach * 2.6, 0.6, 0.8, WAVE[0])
+    g.fx->burst(x, y, 0.0, 0.0, 60 + u32(120.0 * charge), 16.0 + 20.0 * charge, 0.26, tint)
+    g.flash = math::max(g.flash, 0.3 + 0.4 * charge)
+    g.shake = math::max(g.shake, 0.3 + 0.4 * charge)
+    g->emit(EV_DETONATE, x, y, math::max(charge, 0.3))
+}
+
+fn blast_radius(charge: f32) f32 {
+    return BLAST_MIN + BLAST_GROW * charge
+}
+
+fn (g: mut Game)->shock(x: f32, y: f32, reach: f32, power: f32, energy: f32) {
+    let wide: f32 = reach * 1.35
+    for r in fine(y - wide)..=fine(y + wide) {
+        let a = usize(g.crowd.starts[r * GRID_N + fine(x - wide)])
+        let b = usize(g.crowd.starts[r * GRID_N + fine(x + wide) + 1])
+        for i in a..<b {
+            var e: Enemy = g.crowd.list[i]
+            let dx: f32 = e.x - x
+            let dy: f32 = e.y - y
+            let d: f32 = math::sqrt(dx * dx + dy * dy) + 0.001
+            if e.fuse != 0 || d > wide {
+                continue
+            }
+            if d < reach {
+                e.hp -= power
+                e.heat = 1.0
+            }
+            let shove: f32 = 24.0 * (1.0 - d / wide) / math::sqrt(enemy_hp(e.kind))
+            e.vx += dx / d * shove
+            e.vy += dy / d * shove
+            g.crowd.list[i] = e
+            if e.hp <= 0.0 {
+                g->ignite(i, energy, 0, i32(d * 1.5) + 1)
+            }
+        }
+    }
+}
+
+// Steps every fuse, then sets off the ones that ran out, in grid order.
+fn (g: mut Game)->burn() {
+    g.due->clear()
+    var lit: u32 = 0
+    for i in 0..<g.crowd.n {
+        let e: mut Enemy = mut g.crowd.list[i]
+        if e.fuse > 0 {
+            e.fuse -= 1
+            lit += 1
+            if e.fuse == 0 {
+                e.fuse = DEAD
+                g.due->push(u32(i))
+            }
+        }
+    }
+    let count: usize = g.due.len()
+    for k in 0..<count {
+        g->explode(usize(g.due[k]))
+    }
+    g.chain.rush = math::min(g.chain.rush * 0.94 + f32(count), 100000.0)
+    if count > 0 {
+        g->tally()
+    }
+    g.lit = lit
+    if g.act != ACT_CHAIN {
+        return
+    }
+    if lit > 0 {
+        g.chain.linger = CHAIN_LINGER
+    } else if g.chain.linger > 0 {
+        g.chain.linger -= 1
+        if g.chain.linger == 0 {
+            g->conclude()
+        }
+    }
+}
+
+fn (g: mut Game)->explode(at: usize) {
+    let e: Enemy = g.crowd.list[at]
+    let brute: bool = e.kind == KIND_BRUTE
+    let reach: f32 = blast_reach(e.kind) * (0.5 + 0.5 * e.energy)
+    let power: f32 = blast_power(e.kind) * (0.6 + 0.4 * e.energy)
+    let wide: f32 = reach * 1.6
+    for r in fine(e.y - wide)..=fine(e.y + wide) {
+        let a = usize(g.crowd.starts[r * GRID_N + fine(e.x - wide)])
+        let b = usize(g.crowd.starts[r * GRID_N + fine(e.x + wide) + 1])
+        for i in a..<b {
+            var o: Enemy = g.crowd.list[i]
+            if o.fuse != 0 {
+                continue
+            }
+            let dx: f32 = o.x - e.x
+            let dy: f32 = o.y - e.y
+            let d2: f32 = dx * dx + dy * dy
+            if d2 > wide * wide {
+                continue
+            }
+            let d: f32 = math::sqrt(d2) + 0.001
+            let shove: f32 = 7.0 * (1.0 - d / wide) * math::sqrt(power) / enemy_hp(o.kind)
+            o.vx += dx / d * shove
+            o.vy += dy / d * shove
+            if d < reach && (o.kind != KIND_SHIELDED || brute) {
+                o.hp -= power * (1.0 - d / reach)
+                o.heat = 1.0
+            }
+            g.crowd.list[i] = o
+            if o.hp <= 0.0 {
+                var energy: f32 = e.energy - HOP_LOSS + HOP_GAIN * math::min(-o.hp, 1.5)
+                if o.kind == KIND_BRUTE {
+                    // A brute goes off at full strength however weak the wave that reached it.
+                    energy = 1.0
+                }
+                g->ignite(i, energy, math::min(e.hop + 1, 100000), 2 + i32(d * 1.6))
+            }
+        }
+    }
+    let tint: Tint = wave_tint(e.hop)
+    if brute {
+        g.fx->burst(e.x, e.y, e.vx, e.vy, 60, 26.0, 0.32, tint)
+        g.fx->ring(e.x, e.y, 26.0, 0.5, 1.2, tint)
+        g.shake = math::max(g.shake, 0.4)
+    } else {
+        g.fx->burst(e.x, e.y, e.vx, e.vy, 10, 9.0 + 7.0 * e.energy, 0.2, tint)
+        if g.fx.rings.len() < MAX_RINGS / 2 && g.fx.rng->below(6) == 0 {
+            g.fx->ring(e.x, e.y, 9.0, 0.35, 0.5, tint)
+        }
+    }
+    g.chain.x += (e.x - g.chain.x) * 0.02
+    g.chain.y += (e.y - g.chain.y) * 0.02
+    g.chain.count = math::min(g.chain.count + 1, 1000000)
+    // A few sounds a step are plenty.
+    if g.kills_heard < 6 {
+        g.kills_heard += 1
+        let strength: f32
+        if brute {
+            strength = 1.0
+        } else {
+            strength = 0.15 + 0.5 * math::min(f32(e.hop) / 30.0, 1.0)
+        }
+        g->emit(EV_KILL, e.x, e.y, strength)
+    }
+}
+
+// Announces every milestone the chain has passed.
+fn (g: mut Game)->tally() {
+    g.chain_best = math::max(g.chain_best, g.chain.count)
+    for goal in MILESTONES {
+        if goal > g.chain.milestone && g.chain.count >= goal {
+            g.chain.milestone = goal
+            let strength = f32(math::log2(f64(goal) / 12.5) / 9.0)
+            g->emit(EV_CHAIN, g.chain.x, g.chain.y, strength)
+            g.flash = math::max(g.flash, 0.12 + 0.4 * strength)
+        }
+    }
+}
+
+// The share of this stage's swarm destroyed, 0 to 1.
+fn (g: Game).share() f32 {
+    return f32(g.chain.count) / math::max(f32(g.total), 1.0)
+}
+
+// The chain has ended: the verdict.
+fn (g: mut Game)->conclude() {
+    let share: f32 = g.share()
+    g.act = ACT_RESULT
+    g.act_tick = g.stage_tick
+    g->emit(EV_RESULT, g.chain.x, g.chain.y, share)
+    if g.demo {
+        return
+    }
+    let at = usize(g.stage - 1)
+    let before: f32 = g.best[at]
+    g.best[at] = math::max(before, share)
+    if share >= STAGE[at].target {
+        g.flash = 0.5
+    } else {
+        g->emit(EV_GAME_OVER, g.player.x, g.player.y, 1.0)
+    }
+}

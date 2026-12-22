@@ -1,0 +1,74 @@
+struct Hasher {
+    h: u64 = 0xcbf29ce484222325,
+}
+
+fn (s: mut Hasher)->word(v: u64) {
+    let x: u64 = (s.h ^ v) *% 0x9e3779b97f4a7c15
+    s.h = x ^ (x >> 29)
+}
+
+fn (s: mut Hasher)->floats(vs: []f32) {
+    for v in vs {
+        s->word(u64(f32.to_bits(v)))
+    }
+}
+
+pub export fn swarm_hash(g: Game) u64 {
+    var s = Hasher{ .. }
+    for v in [
+        g.seed,
+        u64(g.demo),
+        u64(g.stage),
+        u64(g.total),
+        u64(g.act),
+        g.stage_tick,
+        g.act_tick,
+        u64(g.lit),
+        g.owed,
+        g.cost,
+        u64(g.beat),
+        u64(g.held),
+        u64(g.pressed),
+        u64(g.chain_best),
+        g.rng.state,
+        g.fx.rng.state,
+        u64(g.crowd.next_id),
+        u64(g.crowd.n),
+        u64(g.fx.sparks.len()),
+        u64(g.fx.rings.len()),
+    ] {
+        s->word(v)
+    }
+    s->floats([g.time_scale, g.kick, g.loaded, g.hush, g.flash, g.shake, g.spin, g.danger, g.arena])
+    s->floats(g.best)
+    let p: Player = g.player
+    s->word(u64(p.health))
+    s->floats([p.x, p.y, p.vx, p.vy, p.face_x, p.face_y])
+    s->floats([p.charge, p.dash_wait, p.dash, p.safe])
+    let c: Chain = g.chain
+    s->word(u64(c.count))
+    s->word(u64(c.linger))
+    s->word(u64(c.milestone))
+    s->floats([c.rush, c.x, c.y])
+    s->floats([g.camera.x, g.camera.y, g.camera.zoom])
+    s->floats([g.camera.old_x, g.camera.old_y, g.camera.old_zoom])
+    let b: Bot = g.bot
+    s->floats([b.dir_x, b.dir_y, b.side, b.reach])
+    s->word(u64(b.closing))
+    for e in g.crowd.list[..<g.crowd.n] {
+        s->floats([e.x, e.y, e.vx, e.vy, e.hp, e.heat, e.energy])
+        s->word(u64.wrap(i64(e.fuse)))
+        s->word((u64(e.hop) << 32) | u64(e.kind))
+        s->word((u64(e.clock) << 32) | u64(e.id))
+        s->word((u64(e.march) << 1) | u64(e.awake))
+    }
+    for k in g.fx.sparks {
+        s->floats([k.x, k.y, k.z, k.vx, k.vy, k.vz, k.life, k.span, k.size, k.drag, k.fall])
+        s->floats([k.tint.r, k.tint.g, k.tint.b])
+    }
+    for r in g.fx.rings {
+        s->floats([r.x, r.y, r.radius, r.speed, r.life, r.span, r.strength])
+        s->floats([r.tint.r, r.tint.g, r.tint.b])
+    }
+    return s.h
+}

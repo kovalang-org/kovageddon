@@ -1,0 +1,184 @@
+import std::math
+
+const MAX_SPARKS: usize = 5000
+const MAX_RINGS: usize = 128
+
+struct Tint {
+    r: f32,
+    g: f32,
+    b: f32,
+}
+
+struct Spark {
+    x: f32,
+    y: f32,
+    z: f32,
+    vx: f32,
+    vy: f32,
+    vz: f32,
+    life: f32,
+    span: f32,
+    size: f32,
+    // Kept speed per step, and gravity.
+    drag: f32,
+    fall: f32,
+    tint: Tint,
+}
+
+struct Ring {
+    x: f32,
+    y: f32,
+    radius: f32,
+    speed: f32,
+    life: f32,
+    span: f32,
+    strength: f32,
+    tint: Tint,
+}
+
+// Everything that is only for the eye. It has its own random stream, so a change to the
+// effects never changes the game.
+struct Fx {
+    rng: Rng,
+    sparks: List<Spark>,
+    rings: List<Ring>,
+}
+
+// The wave's colour by hop: it leaves the player amber and cools as it travels.
+const WAVE: [8]Tint = [
+    Tint{ r: 1.0, g: 0.85, b: 0.35 },
+    Tint{ r: 1.0, g: 0.5, b: 0.12 },
+    Tint{ r: 1.0, g: 0.2, b: 0.35 },
+    Tint{ r: 1.0, g: 0.12, b: 0.75 },
+    Tint{ r: 0.65, g: 0.2, b: 1.0 },
+    Tint{ r: 0.25, g: 0.4, b: 1.0 },
+    Tint{ r: 0.1, g: 0.85, b: 1.0 },
+    Tint{ r: 0.35, g: 1.0, b: 0.75 },
+]
+
+fn (a: Tint).blend(b: Tint, t: f32) Tint {
+    return Tint{ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t }
+}
+
+fn wave_tint(hop: u32) Tint {
+    let at: usize = usize(hop / 3) % 8
+    return WAVE[at].blend(WAVE[(at + 1) % 8], f32(hop % 3) / 3.0)
+}
+
+fn Fx.new(seed: u64) Fx {
+    var fx = Fx{ rng: Rng.new(seed), sparks: List<Spark>.new(), rings: List<Ring>.new() }
+    fx.sparks->reserve(MAX_SPARKS)
+    fx.rings->reserve(MAX_RINGS)
+    return fx
+}
+
+fn (fx: mut Fx)->ring(x: f32, y: f32, speed: f32, span: f32, strength: f32, tint: Tint) {
+    if fx.rings.len() < MAX_RINGS {
+        fx.rings->push(
+            Ring{
+                x: x,
+                y: y,
+                radius: 0.4,
+                speed: speed,
+                life: span,
+                span: span,
+                strength: strength,
+                tint: tint,
+            },
+        )
+    }
+}
+
+// Throws up to `want` sparks, fewer as the budget runs out, so a huge chain thins out evenly
+// instead of going dark halfway. Most are small and quick; one in nine is a large slow ember.
+// They carry on some of the way the victim was going.
+fn (fx: mut Fx)->burst(
+    x: f32,
+    y: f32,
+    along_x: f32,
+    along_y: f32,
+    want: u32,
+    force: f32,
+    size: f32,
+    tint: Tint,
+) {
+    let room: usize = MAX_SPARKS - fx.sparks.len()
+    let share: f32 = f32(room) / f32(MAX_SPARKS)
+    let exact: f32 = f32(want) * share * share + fx.rng->unit()
+    for _ in 0..<math::min(usize(exact), room) {
+        let ax: f32 = fx.rng->range(-1.0, 1.0)
+        let ay: f32 = fx.rng->range(-1.0, 1.0)
+        let roll: f32 = fx.rng->unit()
+        var push: f32 = force * (0.3 + 1.1 * roll * roll)
+        var span: f32 = 0.22 + 0.5 * fx.rng->unit()
+        var big: f32 = size * fx.rng->range(0.5, 1.2)
+        var drag: f32 = 0.95
+        var fall: f32 = 24.0
+        let white: f32
+        if fx.rng->below(9) == 0 {
+            push *= 0.3
+            span = 0.8 + 0.9 * fx.rng->unit()
+            big = size * fx.rng->range(1.9, 3.0)
+            drag = 0.975
+            fall = 5.0
+            white = 0.0
+        } else {
+            white = 0.6 * fx.rng->unit()
+        }
+        let k: f32 = push / (math::sqrt(ax * ax + ay * ay) + 0.05)
+        fx.sparks->push(
+            Spark{
+                x: x,
+                y: y,
+                z: 0.6,
+                vx: ax * k + along_x * 0.45,
+                vy: ay * k + along_y * 0.45,
+                vz: fx.rng->range(0.15, 0.9) * push,
+                life: span,
+                span: span,
+                size: big,
+                drag: drag,
+                fall: fall,
+                tint: tint.blend(Tint{ r: 1.0, g: 1.0, b: 1.0 }, white),
+            },
+        )
+    }
+}
+
+fn (fx: mut Fx)->step() {
+    var i: usize = 0
+    for i < fx.sparks.len() {
+        let s: mut Spark = mut fx.sparks[i]
+        s.life -= STEP
+        if s.life <= 0.0 {
+            let last: usize = fx.sparks.len() - 1
+            fx.sparks->swap(i, last)
+            fx.sparks->pop()
+        } else {
+            s.vx *= s.drag
+            s.vy *= s.drag
+            s.vz -= s.fall * STEP
+            s.x += s.vx * STEP
+            s.y += s.vy * STEP
+            s.z += s.vz * STEP
+            if s.z < 0.1 {
+                s.z = 0.1
+                s.vz *= -0.45
+            }
+            i += 1
+        }
+    }
+    i = 0
+    for i < fx.rings.len() {
+        let r: mut Ring = mut fx.rings[i]
+        r.life -= STEP
+        if r.life <= 0.0 {
+            let last: usize = fx.rings.len() - 1
+            fx.rings->swap(i, last)
+            fx.rings->pop()
+        } else {
+            r.radius += r.speed * STEP * (0.35 + 0.65 * r.life / r.span)
+            i += 1
+        }
+    }
+}

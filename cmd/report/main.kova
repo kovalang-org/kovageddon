@@ -1,0 +1,195 @@
+// Plays stages without a window, for tuning and timing.
+//
+//   report run <stage> [seed]      one bot stage as CSV, a line a second
+//   report compare [seeds]         every way of playing on every stage, as CSV
+//   report bench                   step times by stage, needs a release build
+import std
+import std::math
+import std::ptr
+import std::stdout
+import std::time
+import swarm
+
+const FRAME: f32 = 0.016667
+const HUD: usize = 24
+const ROOM: usize = 200000
+
+fn arg(args: []String, at: usize, standard: u32) u32 {
+    if at < args.len() {
+        return u32.parse(args[at]) ?? standard
+    }
+    return standard
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let mode: String = args.get(1) ?? "compare"
+    match mode {
+        "run" => try run(arg(args, 2, 1), arg(args, 3, 1), io)
+        "bench" => try bench(io)
+        _ => try compare(arg(args, 2, 5), io)
+    }
+}
+
+fn read_hud(g: swarm::Game, hud: mut []f32) {
+    swarm::swarm_hud(g, ptr::of(mut hud[0]), u64(HUD))
+}
+
+fn run(stage: u32, seed: u32, io: std::Io) !std::IoError {
+    var g: swarm::Game = swarm::swarm_new(u64(seed))
+    swarm::swarm_start_stage(mut g, stage)
+    var hud = List<f32>.filled(HUD, 0.0)
+    try stdout::print("t,phase,awake,tight,health,percent,scale,danger,x,y\n", io)
+    for frame in 0..<4000 {
+        swarm::swarm_frame(mut g, FRAME, 0.0, 0.0, 0.0, 0.0, 8)
+        read_hud(g, mut hud)
+        if frame % 60 == 59 || hud[0] == 2.0 || hud[0] >= 4.0 {
+            let s: swarm::Shape = g.shape()
+            try stdout::print(
+                "${hud[11]:.1},${hud[0]},${s.awake:.2},${s.tight:.2},${hud[7]},${hud[21]:.1},${hud[17]:.2},${hud[20]:.2},${hud[13]:.0},${hud[14]:.0}\n",
+                io,
+            )
+        }
+        if hud[0] == 2.0 || hud[0] >= 4.0 {
+            break
+        }
+    }
+}
+
+const WAYS: [6]String = ["at once", "still", "small circle", "wide circle", "spiral", "bot"]
+
+struct Outcome {
+    percent: f64,
+    used: f64,
+    chain: f64,
+    health: f64,
+}
+
+fn compare(seeds: u32, io: std::Io) !std::IoError {
+    try stdout::print("stage,target,way,mean,min,max,cleared,blast_at_s,chain_s,health\n", io)
+    for stage in 1..=u32(8) {
+        for way, name in WAYS {
+            var sum = Outcome{ percent: 0.0, used: 0.0, chain: 0.0, health: 0.0 }
+            var least: f64 = 100.0
+            var most: f64 = 0.0
+            var cleared: u32 = 0
+            var target: f64 = 0.0
+            for seed in 1..=seeds {
+                var hud = List<f32>.filled(HUD, 0.0)
+                let r: Outcome = play(way, stage, u64(seed), mut hud)
+                target = f64(hud[22])
+                sum.percent += r.percent
+                sum.used += r.used
+                sum.chain += r.chain
+                sum.health += r.health
+                least = math::min(least, r.percent)
+                most = math::max(most, r.percent)
+                cleared += u32(r.percent >= target)
+            }
+            let n = f64(seeds)
+            try stdout::print(
+                "${stage},${target:.0},${name},${sum.percent / n:.1},${least:.1},${most:.1},${cleared}/${seeds},${sum.used / n:.1},${sum.chain / n:.1},${sum.health / n:.1}\n",
+                io,
+            )
+        }
+    }
+}
+
+// One stage from its start to its result.
+fn play(way: usize, stage: u32, seed: u64, hud: mut []f32) Outcome {
+    var g: swarm::Game = swarm::swarm_new(seed)
+    swarm::swarm_start_stage(mut g, stage)
+    var used: f64 = 0.0
+    var chain: f64 = 0.0
+    var health: f64 = 0.0
+    read_hud(g, mut hud)
+    let limit = f64(hud[23])
+    let arena = f64(hud[19])
+    for _ in 0..<8000 {
+        read_hud(g, mut hud)
+        if hud[0] == 2.0 || hud[0] >= 4.0 {
+            break
+        }
+        if hud[0] == 1.0 {
+            used = f64(hud[11])
+            health = f64(hud[7])
+        } else {
+            chain += f64(FRAME)
+        }
+        let t = f64(hud[11])
+        let last: bool = t > limit - 3.0 && t < limit - 1.6
+        var turn: f64 = 0.0
+        var buttons: u32 = 0
+        match way {
+            0 => buttons = u32(t < 1.4)
+            1 => {}
+            2 => {
+                turn = 16.0 / (6.0 + 0.1 * arena)
+                buttons = u32(last)
+            }
+            3 => {
+                turn = 16.0 / (0.55 * arena)
+                buttons = u32(last)
+            }
+            4 => {
+                // Wide first, then tighter and tighter: what a careful beginner does.
+                turn = 16.0 / (arena * (0.6 - 0.42 * t / limit))
+                buttons = u32(last)
+            }
+            _ => buttons = 8
+        }
+        let x: f32
+        let y: f32
+        if turn > 0.0 {
+            x = f32(math::cos(t * turn))
+            y = f32(math::sin(t * turn))
+        } else {
+            x = 0.0
+            y = 0.0
+        }
+        swarm::swarm_frame(mut g, FRAME, x, y, 0.0, 0.0, buttons)
+    }
+    return Outcome{ percent: f64(hud[21]), used: used, chain: chain, health: health }
+}
+
+// Times whole bot stages, one step a frame.
+fn bench(io: std::Io) !std::IoError {
+    var hud = List<f32>.filled(HUD, 0.0)
+    var out = List<f32>.filled(ROOM, 0.0)
+    try stdout::print("stage,steps,mean_ms,p99_ms,worst_ms,instances_ms,most_instances\n", io)
+    for stage in 1..=u32(8) {
+        var times = List<f64>.new()
+        var draw: f64 = 0.0
+        var most: u64 = 0
+        for seed in 1..=u64(2) {
+            var g: swarm::Game = swarm::swarm_new(seed)
+            swarm::swarm_start_stage(mut g, stage)
+            for _ in 0..<8000 {
+                read_hud(g, mut hud)
+                if hud[0] == 2.0 || hud[0] >= 4.0 {
+                    break
+                }
+                let before: f32 = hud[11]
+                let a: std::Instant = time::monotonic(io)
+                swarm::swarm_frame(mut g, FRAME, 0.0, 0.0, 0.0, 0.0, 8)
+                let b: std::Instant = time::monotonic(io)
+                let n: u64 = swarm::swarm_instances(g, ptr::of(mut out[0]), u64(ROOM))
+                let c: std::Instant = time::monotonic(io)
+                draw += f64((c - b) / 1ns) / 1e6
+                most = math::max(most, n / 10)
+                read_hud(g, mut hud)
+                // Slow motion skips steps; count only the frames that made one.
+                if hud[11] > before {
+                    times->push(f64((b - a) / 1ns) / 1e6)
+                }
+            }
+        }
+        times->sort_by(fn(p: f64, q: f64) bool {
+            return p < q
+        })
+        let n: usize = times.len()
+        try stdout::print(
+            "${stage},${n},${times.sum() / f64(n):.3},${times[n * 99 / 100]:.3},${times[n - 1]:.3},${draw / f64(n):.3},${most}\n",
+            io,
+        )
+    }
+}

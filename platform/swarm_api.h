@@ -35,6 +35,7 @@ uint64_t swarm_instances(swarm_game *g, float *out, uint64_t out_len);
 #define SWARM_KIND_RING     5   // expanding shockwave: scale is its radius, glow its strength
 #define SWARM_KIND_PICKUP   6
 #define SWARM_KIND_CHARGE   7   // blast radius preview around the player
+#define SWARM_KIND_SHIELDED 8   // an enemy only the player's blast or a brute's explosion can hurt
 
 // HUD state, SWARM_HUD_FLOATS floats, indices below.
 #define SWARM_HUD_FLOATS 24
@@ -86,4 +87,7 @@ uint64_t swarm_events(swarm_game *g, float *out, uint64_t out_len);
 
 // The world's hash, for checking that desktop and web play out the same.
 uint64_t swarm_hash(swarm_game *g);
+
+// Goes straight to a stage, 1 to 8 (clamped), playing. For clips and tests.
+void swarm_start_stage(swarm_game *g, uint32_t stage);
 #endif

@@ -1,0 +1,187 @@
+import std::math
+import std::ptr
+
+const ROW: u64 = 10
+
+// Writes whole rows until the buffer is full.
+struct Sheet {
+    out: Ptr<f32>,
+    len: u64,
+    n: u64,
+}
+
+fn (s: mut Sheet)->add(
+    x: f32,
+    y: f32,
+    z: f32,
+    angle: f32,
+    scale: f32,
+    kind: f32,
+    tint: Tint,
+    glow: f32,
+) {
+    if s.len - s.n >= ROW {
+        ptr::copy(
+            ptr::add(s.out, usize(s.n)),
+            [x, y, z, angle, scale, kind, tint.r, tint.g, tint.b, glow],
+        )
+        s.n += ROW
+    }
+}
+
+// Good to about a hundredth of a radian, plenty for a sprite and much faster than the real one.
+fn heading(x: f32, y: f32) f32 {
+    let ax: f32 = math::abs(x)
+    let ay: f32 = math::abs(y)
+    let top: f32 = math::max(ax, ay)
+    if top < 0.0001 {
+        return 0.0
+    }
+    let t: f32 = math::min(ax, ay) / top
+    var a: f32 = t * (0.9724 - 0.1919 * t * t)
+    if ay > ax {
+        a = 1.5707964 - a
+    }
+    if x < 0.0 {
+        a = 3.1415927 - a
+    }
+    return math::copysign(a, y)
+}
+
+// Between two steps everything is drawn part of the way, or slow motion would stutter.
+fn (g: Game).behind() f32 {
+    return (1.0 - math::min(f32(g.owed) / f32(g.cost), 1.0)) * STEP
+}
+
+pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
+    if out == null {
+        return 0
+    }
+    var s = Sheet{ out: out, len: out_len, n: 0 }
+    let back: f32 = g.behind()
+    let p: Player = g.player
+    let px: f32 = p.x - p.vx * back
+    let py: f32 = p.y - p.vy * back
+    if g.act == ACT_HERD {
+        let tint = Tint{ r: 0.45, g: 0.95, b: 1.0 }
+        let glow: f32
+        if p.safe > 0.0 && p.dash <= 0.0 && g.stage_tick % 10 < 5 {
+            // Blinks while nothing can hurt it.
+            glow = 0.3
+        } else {
+            glow = 1.2 + p.charge
+        }
+        s->add(px, py, 0.7, heading(p.face_x, p.face_y), 0.85, 0.0, tint, glow)
+        if p.charge > 0.0 || g.beat > 0 {
+            let full: f32 = math::max(p.charge / CHARGE_TIME, g.loaded)
+            s->add(px, py, 0.1, 0.0, blast_radius(full), 7.0, tint.blend(WAVE[0], full), 0.4 + full)
+        }
+    }
+    for r in g.fx.rings {
+        let left: f32 = r.life / r.span
+        s->add(r.x, r.y, 0.2, 0.0, r.radius, 5.0, r.tint, r.strength * left)
+    }
+    let hot = Tint{ r: 1.0, g: 0.95, b: 0.8 }
+    for e in g.crowd.list[..<g.crowd.n] {
+        if e.fuse == DEAD {
+            continue
+        }
+        var tint: Tint = e.tint()
+        var scale: f32 = enemy_radius(e.kind) * (0.92 + 0.16 * f32(e.id % 8) / 7.0)
+        // The ones that follow burn brighter than the ones still to be gathered.
+        var glow: f32 = 0.2 + 0.35 * f32(u32(e.awake)) + 0.6 * e.heat
+        // Grows into the arena instead of popping up.
+        if e.kind != KIND_DARTER && e.clock < 20 {
+            scale *= f32(e.clock) / 20.0
+        }
+        if e.fuse > 0 {
+            tint = wave_tint(e.hop).blend(hot, 0.45)
+            scale *= 1.0 + 0.5 / f32(e.fuse)
+            glow = 2.0
+        } else {
+            tint = tint.blend(hot, 0.6 * e.heat)
+        }
+        let x: f32 = e.x - e.vx * back
+        let y: f32 = e.y - e.vy * back
+        s->add(x, y, scale, heading(e.vx, e.vy), scale, f32(e.kind), tint, glow)
+    }
+    for p2 in g.fx.sparks {
+        let left: f32 = p2.life / p2.span
+        let angle: f32 = heading(p2.vx, p2.vy)
+        s->add(
+            p2.x - p2.vx * back,
+            p2.y - p2.vy * back,
+            p2.z,
+            angle,
+            p2.size * (0.3 + 0.7 * left),
+            4.0,
+            p2.tint,
+            2.0 * left,
+        )
+    }
+    return s.n
+}
+
+// Chasers run from violet to magenta, so the pack has grain; darters are amber, brutes crimson.
+fn (e: Enemy).tint() Tint {
+    match e.kind {
+        KIND_DARTER => return Tint{ r: 1.0, g: 0.62, b: 0.1 }
+        KIND_SHIELDED => return Tint{ r: 0.35, g: 0.75, b: 1.0 }
+        KIND_BRUTE => return Tint{ r: 1.0, g: 0.12, b: 0.22 }
+        _ => {
+            return Tint{ r: 0.5, g: 0.15, b: 1.0 }.blend(
+                Tint{ r: 1.0, g: 0.12, b: 0.7 },
+                f32(e.id % 16) / 15.0,
+            )
+        }
+    }
+}
+
+pub export fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
+    if out == null {
+        return 0
+    }
+    let part: f32 = 1.0 - g.behind() / STEP
+    let c: Camera = g.camera
+    let plan: Stage = STAGE[usize(g.stage - 1)]
+    let share: f32 = g.share()
+    let used: u64
+    if g.act == ACT_HERD {
+        used = g.stage_tick
+    } else {
+        used = g.act_tick
+    }
+    var total: f32 = 0.0
+    for v in g.best {
+        total += v
+    }
+    let h: [24]f32 = [
+        f32(g.phase()),
+        total * 100.0,
+        g.best[usize(g.stage - 1)] * 100.0,
+        f32(g.chain.count),
+        f32(g.chain_best),
+        1.0,
+        math::max(g.player.charge / CHARGE_TIME, g.loaded),
+        f32(g.player.health),
+        f32(HEALTH_MAX),
+        f32(g.stage),
+        f32(g.crowd.n),
+        f32(g.stage_tick) * STEP,
+        1.0 - g.player.dash_wait / DASH_WAIT,
+        c.old_x + (c.x - c.old_x) * part,
+        c.old_y + (c.y - c.old_y) * part,
+        c.old_zoom + (c.zoom - c.old_zoom) * part,
+        g.shake,
+        g.time_scale,
+        g.flash,
+        g.arena,
+        g.danger,
+        share * 100.0,
+        plan.target * 100.0,
+        math::max(plan.seconds - f32(used) * STEP, 0.0),
+    ]
+    let n: u64 = math::min(out_len, 24)
+    put(out, 0, h[..<usize(n)])
+    return n
+}

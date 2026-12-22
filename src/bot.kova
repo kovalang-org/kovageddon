@@ -1,0 +1,215 @@
+import std::math
+
+// The player that plays itself. It visits the packs that haven't noticed it, nearest first,
+// winds the crowd it has gathered into a tight ball by circling it, then charges at the edge
+// and lets go when the pack closes in.
+struct Bot {
+    dir_x: f32,
+    dir_y: f32,
+    // Which way it circles, 1 or -1.
+    side: f32,
+    // Gathered everything worth gathering.
+    closing: bool,
+    // How many enemies one blast here would likely take.
+    reach: f32,
+    seen: List<bool>,
+    open: List<u32>,
+}
+
+fn Bot.new() Bot {
+    var open = List<u32>.new()
+    open->reserve(FIELD_CELLS)
+    return Bot{
+        dir_x: 1.0,
+        dir_y: 0.0,
+        side: 1.0,
+        closing: false,
+        reach: 0.0,
+        seen: List<bool>.filled(FIELD_CELLS, false),
+        open: own open,
+    }
+}
+
+// A coarse cell this full carries a chain on to the next.
+const CELL_CARRIES: f32 = 9.0
+
+// Counts the crowd in cells that hang together with the ones around the player.
+fn (g: mut Game)->estimate(radius: f32) f32 {
+    let b: mut Bot = mut g.bot
+    let raw: []Cell = g.crowd.raw
+    for s in mut b.seen {
+        s.* = false
+    }
+    b.open->clear()
+    var total: f32 = 0.0
+    for row in coarse(g.player.y - radius)..=coarse(g.player.y + radius) {
+        for col in coarse(g.player.x - radius)..=coarse(g.player.x + radius) {
+            let at: usize = row * FIELD_N + col
+            if raw[at].count >= CELL_CARRIES {
+                b.seen[at] = true
+                b.open->push(u32(at))
+            }
+        }
+    }
+    for let next = b.open->pop() {
+        let at = usize(next)
+        total += raw[at].count
+        let row: usize = at / FIELD_N
+        let col: usize = at % FIELD_N
+        for r in (math::max(row, 1) - 1)..<math::min(row + 2, FIELD_N) {
+            for c in (math::max(col, 1) - 1)..<math::min(col + 2, FIELD_N) {
+                let to: usize = r * FIELD_N + c
+                if !b.seen[to] && raw[to].count >= CELL_CARRIES {
+                    b.seen[to] = true
+                    b.open->push(u32(to))
+                }
+            }
+        }
+    }
+    return total
+}
+
+// How bad it would be to run this way, looking further ahead with less care.
+fn (g: Game).risk(dx: f32, dy: f32, speed: f32) f32 {
+    let p: Player = g.player
+    var sum: f32 = 0.0
+    for k in 1..=5 {
+        let d: f32 = 1.7 * f32(k)
+        let near: u32 = g.crowd.count_near(p.x + dx * d, p.y + dy * d, 1.5 + 0.14 * d)
+        sum += f32(math::min(near, 12)) * (6.0 / (1.0 + 0.5 * d)) * (RUN_SPEED / speed)
+    }
+    for k in 1..=2 {
+        let d: f32 = 8.0 + 5.0 * f32(k)
+        let cell: Cell = g.crowd.raw[coarse(p.y + dy * d) * FIELD_N + coarse(p.x + dx * d)]
+        sum += math::min(cell.count, 30.0) * 0.15 / f32(k)
+    }
+    let ex: f32 = p.x + dx * 8.0
+    let ey: f32 = p.y + dy * 8.0
+    let out: f32 = math::sqrt(ex * ex + ey * ey) - (g.arena - 5.0)
+    return sum + math::max(out, 0.0) * 3.0
+}
+
+fn (g: mut Game)->think() Input {
+    let p: Player = g.player
+    // The middle of the crowd that follows, and the most rewarding pack that doesn't yet.
+    var mx: f32 = 0.0
+    var my: f32 = 0.0
+    var mass: f32 = 0.0
+    var wild: f32 = 0.0
+    var prize: f32 = 0.0
+    var wx: f32 = 0.0
+    var wy: f32 = 0.0
+    for cell in g.crowd.raw {
+        if cell.count > 0.0 {
+            let x: f32 = cell.x / cell.count
+            let y: f32 = cell.y / cell.count
+            let loose: f32 = cell.count - cell.awake
+            mx += x * cell.awake
+            my += y * cell.awake
+            mass += cell.awake
+            wild += loose
+            let dx: f32 = x - p.x
+            let dy: f32 = y - p.y
+            let d: f32 = math::sqrt(dx * dx + dy * dy)
+            let ahead: f32 = (dx * g.bot.dir_x + dy * g.bot.dir_y) / (d + 1.0)
+            let worth: f32 = math::min(loose, 12.0) * (1.4 + ahead) / (d + 12.0)
+            if worth > prize {
+                prize = worth
+                wx = dx / (d + 0.001)
+                wy = dy / (d + 0.001)
+            }
+        }
+    }
+    let left: f32 = f32(g.deadline() -% g.stage_tick) * STEP
+    let total = f32(g.total)
+    let winding: f32 = 4.0 + 0.1 * math::sqrt(total)
+    if !g.bot.closing && (wild < total * 0.02 || left < winding + 4.0) {
+        g.bot.closing = true
+    }
+    let gx: f32
+    let gy: f32
+    let charging: bool = p.charge > 0.0
+    if g.bot.closing && mass > 0.0 {
+        var tx: f32 = p.x - mx / mass
+        var ty: f32 = p.y - my / mass
+        let away: f32 = math::sqrt(tx * tx + ty * ty) + 0.001
+        tx /= away
+        ty /= away
+        let room: f32 = 5.0 + 0.62 * math::sqrt(mass)
+        let out: f32 = math::clamp((room - away) / 6.0, -1.0, 1.0)
+        // Along the circle, bent outwards when too close and inwards when too far.
+        gx = -ty * g.bot.side + tx * out
+        gy = tx * g.bot.side + ty * out
+    } else {
+        gx = wx
+        gy = wy
+    }
+    let speed: f32
+    if charging {
+        speed = CHARGE_SPEED
+    } else {
+        speed = RUN_SPEED
+    }
+    var best: f32 = 1e9
+    var bx: f32 = g.bot.dir_x
+    var by: f32 = g.bot.dir_y
+    for dir in COMPASS {
+        let keep: f32 = dir.x * g.bot.dir_x + dir.y * g.bot.dir_y
+        let along: f32 = dir.x * gx + dir.y * gy
+        let score: f32 = g.risk(dir.x, dir.y, speed) - 7.0 * along - 2.5 * keep
+        if score < best {
+            best = score
+            bx = dir.x
+            by = dir.y
+        }
+    }
+    // Curves, not corners.
+    var hx: f32 = g.bot.dir_x + (bx - g.bot.dir_x) * 0.22
+    var hy: f32 = g.bot.dir_y + (by - g.bot.dir_y) * 0.22
+    let h: f32 = math::sqrt(hx * hx + hy * hy) + 0.001
+    hx /= h
+    hy /= h
+    g.bot.dir_x = hx
+    g.bot.dir_y = hy
+    let charge: f32 = p.charge / CHARGE_TIME
+    if g.stage_tick % 4 == 0 {
+        g.bot.reach = g->estimate(7.0)
+    }
+    let touching: u32 = g.crowd.count_near(p.x, p.y, 2.0)
+    let close: u32 = g.crowd.count_near(p.x, p.y, 8.0)
+    let fire: bool
+    if charging {
+        // Hold on until the pack is on top of it, or until it would hurt.
+        let ready: bool = charge >= 0.98 && (close >= 30 || left < 0.5)
+        fire = !ready && !(touching >= 1 && charge > 0.6 && p.safe <= 0.0)
+    } else {
+        fire = left < 3.0 || (g.bot.closing && g.bot.reach > total * 0.93)
+    }
+    let cornered: bool = touching >= 1 && p.safe <= 0.0 && !charging
+    return Input{ x: hx, y: hy, fire: fire, dash: cornered, .. }
+}
+
+struct Way {
+    x: f32,
+    y: f32,
+}
+
+// Sixteen even directions.
+const COMPASS: [16]Way = [
+    Way{ x: 1.000000, y: 0.000000 },
+    Way{ x: 0.923880, y: 0.382683 },
+    Way{ x: 0.707107, y: 0.707107 },
+    Way{ x: 0.382683, y: 0.923880 },
+    Way{ x: 0.000000, y: 1.000000 },
+    Way{ x: -0.382683, y: 0.923880 },
+    Way{ x: -0.707107, y: 0.707107 },
+    Way{ x: -0.923880, y: 0.382683 },
+    Way{ x: -1.000000, y: 0.000000 },
+    Way{ x: -0.923880, y: -0.382683 },
+    Way{ x: -0.707107, y: -0.707107 },
+    Way{ x: -0.382683, y: -0.923880 },
+    Way{ x: 0.000000, y: -1.000000 },
+    Way{ x: 0.382683, y: -0.923880 },
+    Way{ x: 0.707107, y: -0.707107 },
+    Way{ x: 0.923880, y: -0.382683 },
+]

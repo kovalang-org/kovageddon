@@ -1,24 +1,43 @@
 // The Swarm simulation: a fixed 60 Hz world behind the C boundary of platform/swarm_api.h.
+//
+// Time is counted in whole microseconds and every step costs a whole number of them, so how the
+// platform cuts time into frames doesn't change what happens; only when inputs arrive does.
+// Everything lives in `Game`. A step allocates nothing.
 
 import std::math
 import std::ptr
 
 const STEP: f32 = 1.0 / 60.0
-const STEP_MICROS: u64 = 16667
-const ARENA_R: f32 = 80.0
+const STEP_MICROS: f32 = 16667.0
 
 const BTN_FIRE: u32 = 1
 const BTN_DASH: u32 = 2
 const BTN_START: u32 = 4
 const BTN_AUTO: u32 = 8
 
-struct Enemy {
-    x: f32,
-    y: f32,
-    vx: f32,
-    vy: f32,
-    fuse: i32,
-}
+const PHASE_TITLE: u32 = 0
+const PHASE_HERD: u32 = 1
+const PHASE_FAILED: u32 = 2
+const PHASE_CHAIN: u32 = 3
+const PHASE_CLEARED: u32 = 4
+const PHASE_FINISHED: u32 = 5
+
+// What is going on, on the title's demonstration too.
+const ACT_HERD: u32 = 0
+const ACT_CHAIN: u32 = 1
+const ACT_RESULT: u32 = 2
+
+const EV_KILL: f32 = 1.0
+const EV_DETONATE: f32 = 2.0
+const EV_HURT: f32 = 3.0
+const EV_DASH: f32 = 4.0
+const EV_CHAIN: f32 = 6.0
+const EV_GAME_OVER: f32 = 7.0
+const EV_WAVE: f32 = 8.0
+const EV_START: f32 = 9.0
+const EV_RESULT: f32 = 10.0
+
+const MAX_EVENTS: usize = 256
 
 struct Event {
     kind: f32,
@@ -27,46 +46,246 @@ struct Event {
     strength: f32,
 }
 
+struct Player {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    vx: f32 = 0.0,
+    vy: f32 = 0.0,
+    face_x: f32 = 1.0,
+    face_y: f32 = 0.0,
+    health: u32 = HEALTH_MAX,
+    // Seconds held, 0 when not charging.
+    charge: f32 = 0.0,
+    // Seconds left of each.
+    dash_wait: f32 = 0.0,
+    dash: f32 = 0.0,
+    safe: f32 = 0.0,
+}
+
+struct Chain {
+    count: u32 = 0,
+    // Counts down once nothing is left to explode; the chain ends at 0.
+    linger: u32 = 0,
+    // Kills a moment ago, fading: how hard the screen shakes and time slows.
+    rush: f32 = 0.0,
+    // Where the explosions are.
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    milestone: u32 = 0,
+}
+
+struct Camera {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    zoom: f32 = 1.0,
+    old_x: f32 = 0.0,
+    old_y: f32 = 0.0,
+    old_zoom: f32 = 1.0,
+}
+
+// What the player, or the bot, wants during one step.
+struct Input {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    fire: bool = false,
+    dash: bool = false,
+    aim_x: f32 = 0.0,
+    aim_y: f32 = 0.0,
+}
+
 pub struct Game {
-    rng: Rng,
-    phase: u32,
-    tick: u64,
+    seed: u64,
+    // The title's demonstration: the bot plays and nothing counts.
+    demo: bool,
+    // From 1, and how many enemies it began with.
+    stage: u32,
+    total: u32,
+    arena: f32,
+    act: u32,
+    // Steps since the stage began, and when this act did.
+    stage_tick: u64,
+    act_tick: u64,
+    // Enemies about to blow up.
+    lit: u32,
+    // The best share of each stage.
+    best: [8]f32,
+    chain_best: u32,
+    // Microseconds not simulated yet, and what the next step costs.
     owed: u64,
+    cost: u64,
+    time_scale: f32,
+    kick: f32,
+    // A blast let go but not yet burst: steps left, its strength, and how slow the beat plays.
+    beat: u32,
+    loaded: f32,
+    hush: f32,
+    flash: f32,
+    shake: f32,
+    spin: f32,
+    danger: f32,
+    // Presses since the last step, so none falls between two frames.
+    kills_heard: u32,
     held: u32,
-    px: f32,
-    py: f32,
-    charge: f32,
-    health: f32,
-    chain: u32,
-    score: f64,
-    enemies: List<Enemy>,
+    pressed: u32,
+    rng: Rng,
+    player: Player,
+    chain: Chain,
+    camera: Camera,
+    bot: Bot,
+    crowd: Crowd,
+    fx: Fx,
+    due: List<u32>,
     events: List<Event>,
 }
 
 pub export fn swarm_new(seed: u64) Game {
-    return Game{
-        rng: Rng.new(seed),
-        phase: 0,
-        tick: 0,
+    var g = Game{
+        seed: seed,
+        demo: true,
+        stage: DEMO_FIRST,
+        total: 0,
+        arena: 0.0,
+        act: ACT_HERD,
+        stage_tick: 0,
+        act_tick: 0,
+        lit: 0,
+        best: [8]f32.filled(0.0),
+        chain_best: 0,
         owed: 0,
+        cost: u64(STEP_MICROS),
+        time_scale: 1.0,
+        kick: 0.0,
+        beat: 0,
+        loaded: 0.0,
+        hush: 1.0,
+        flash: 0.0,
+        shake: 0.0,
+        spin: 1.0,
+        danger: 0.0,
+        kills_heard: 0,
         held: 0,
-        px: 0.0,
-        py: 0.0,
-        charge: 0.0,
-        health: 4.0,
-        chain: 0,
-        score: 0.0,
-        enemies: List<Enemy>.new(),
+        pressed: 0,
+        rng: Rng.new(seed),
+        player: Player{ .. },
+        chain: Chain{ .. },
+        camera: Camera{ .. },
+        bot: Bot.new(),
+        crowd: Crowd.new(),
+        fx: Fx.new(seed),
+        due: List<u32>.new(),
         events: List<Event>.new(),
     }
+    g.due->reserve(MAX_ENEMIES)
+    g.events->reserve(MAX_EVENTS)
+    g->begin(DEMO_FIRST, true)
+    return g
 }
 
 pub export fn swarm_free(g: own ?Game) {}
 
-fn (g: mut Game)->emit(kind: f32, x: f32, y: f32, strength: f32) {
-    if g.events.len() < 256 {
-        g.events->push(Event{ kind: kind, x: x, y: y, strength: strength })
+// Goes straight to a stage, 1 to 8, as START would from the one before.
+pub export fn swarm_start_stage(g: mut Game, stage: u32) {
+    g->begin(math::clamp(stage, 1, STAGES), false)
+    g->announce(true)
+}
+
+const DEMO_FIRST: u32 = 3
+const DEMO_LAST: u32 = 7
+
+// Sets a stage up. Its swarm depends on the seed and the stage alone, so a retry meets the same.
+fn (g: mut Game)->begin(stage: u32, demo: bool) {
+    let plan: Stage = STAGE[usize(stage - 1)]
+    g.demo = demo
+    g.stage = stage
+    g.arena = plan.arena
+    g.act = ACT_HERD
+    g.stage_tick = 0
+    g.act_tick = 0
+    g.lit = 0
+    g.cost = u64(STEP_MICROS)
+    g.time_scale = 1.0
+    g.kick = 0.0
+    g.beat = 0
+    g.loaded = 0.0
+    g.danger = 0.0
+    g.shake = 0.0
+    g.spin = 1.0
+    g.rng = Rng.new(g.seed +% u64(stage) *% 0x9e3779b97f4a7c15)
+    g.player = Player{ safe: 1.0, .. }
+    g.chain = Chain{ .. }
+    let zoom: f32 = herd_zoom(plan.arena)
+    g.camera = Camera{ zoom: zoom, old_zoom: zoom, .. }
+    g.bot = Bot.new()
+    g.crowd.n = 0
+    g.crowd.next_id = 0
+    g.fx.sparks->clear()
+    g.fx.rings->clear()
+    g.fx.rng = Rng.new(g.seed +% u64(stage))
+    g->muster()
+    g.total = u32(g.crowd.n)
+}
+
+fn (g: mut Game)->announce(fresh: bool) {
+    g->emit(EV_START, 0.0, 0.0, 1.0)
+    if fresh {
+        g->emit(EV_WAVE, 0.0, 0.0, f32(g.stage) / f32(STAGES))
     }
+}
+
+fn (g: Game).phase() u32 {
+    if g.demo {
+        return PHASE_TITLE
+    }
+    match g.act {
+        ACT_HERD => return PHASE_HERD
+        ACT_CHAIN => return PHASE_CHAIN
+        _ => {}
+    }
+    if g.share() < STAGE[usize(g.stage - 1)].target {
+        return PHASE_FAILED
+    }
+    if g.stage == STAGES {
+        return PHASE_FINISHED
+    }
+    return PHASE_CLEARED
+}
+
+// START: into the game, on to the next stage, or this one again.
+fn (g: mut Game)->proceed() {
+    match g.phase() {
+        PHASE_TITLE, PHASE_FINISHED => {
+            g->begin(1, false)
+            g->announce(true)
+        }
+        PHASE_CLEARED => {
+            g->begin(g.stage + 1, false)
+            g->announce(true)
+        }
+        PHASE_HERD, PHASE_FAILED => {
+            g->begin(g.stage, false)
+            g->announce(false)
+        }
+        // The one blast has gone off: watch.
+        _ => {}
+    }
+}
+
+// The last 32 places are kept for events rarer than a kill.
+fn (g: mut Game)->emit(kind: f32, x: f32, y: f32, strength: f32) {
+    var room: usize = MAX_EVENTS
+    if kind == EV_KILL {
+        room -= 32
+    }
+    if g.events.len() < room {
+        g.events->push(Event{ kind: kind, x: x, y: y, strength: math::clamp(strength, 0.0, 1.0) })
+    }
+}
+
+fn finite(v: f32) f32 {
+    if math::is_finite(v) {
+        return v
+    }
+    return 0.0
 }
 
 pub export fn swarm_frame(
@@ -74,138 +293,40 @@ pub export fn swarm_frame(
     dt: f32,
     move_x: f32,
     move_y: f32,
-    _: f32,
-    _: f32,
+    aim_x: f32,
+    aim_y: f32,
     buttons: u32,
 ) {
-    if (buttons & BTN_START) != 0 && g.phase != 1 {
-        g.phase = 1
-        g.enemies->clear()
-        g.health = 4.0
-        g.score = 0.0
-        g->emit(9.0, 0.0, 0.0, 1.0)
+    var want = Input{ x: finite(move_x), y: finite(move_y), .. }
+    want.x = math::clamp(want.x, -1.0, 1.0)
+    want.y = math::clamp(want.y, -1.0, 1.0)
+    let long: f32 = math::sqrt(want.x * want.x + want.y * want.y)
+    if long > 1.0 {
+        want.x /= long
+        want.y /= long
     }
-    if math::is_finite(dt) && dt > 0.0 {
-        g.owed += u64(math::min(dt, 0.1) * 1000000.0 + 0.5)
-    }
-    for g.owed >= STEP_MICROS {
-        g.owed -= STEP_MICROS
-        if (buttons & BTN_AUTO) != 0 {
-            let a: f64 = f64(g.tick) * 0.02
-            let fire: u32 = u32(g.tick % 150 > 70)
-            g->step(f32(math::cos(a)), f32(math::sin(a)), fire)
-        } else {
-            g->step(move_x, move_y, buttons)
+    want.aim_x = math::clamp(finite(aim_x), -1000.0, 1000.0)
+    want.aim_y = math::clamp(finite(aim_y), -1000.0, 1000.0)
+    g.pressed |= buttons & ~g.held
+    g.held = buttons
+    g.owed += u64(math::clamp(finite(dt), 0.0, 0.1) * 1000000.0 + 0.5)
+    for g.owed >= g.cost {
+        g.owed -= g.cost
+        want.fire = ((g.held | g.pressed) & BTN_FIRE) != 0
+        want.dash = (g.pressed & BTN_DASH) != 0
+        let start: bool = (g.pressed & BTN_START) != 0
+        g.pressed = 0
+        if start {
+            g->proceed()
         }
+        g->step(want, (buttons & BTN_AUTO) != 0)
+        g.cost = u64(STEP_MICROS / math::clamp(g.time_scale, 0.1, 1.0))
     }
 }
 
-fn (g: mut Game)->step(move_x: f32, move_y: f32, buttons: u32) {
-    g.tick += 1
-    let speed: f32
-    if (buttons & BTN_FIRE) != 0 {
-        speed = 8.0
-        g.charge = math::min(g.charge + STEP, 1.0)
-    } else {
-        speed = 15.0
-    }
-    if (buttons & BTN_DASH) != 0 && g.tick % 60 == 0 {
-        g.px += move_x * 6.0
-        g.py += move_y * 6.0
-        g->emit(4.0, g.px, g.py, 1.0)
-    }
-    g.px = math::clamp(g.px + move_x * speed * STEP, -60.0, 60.0)
-    g.py = math::clamp(g.py + move_y * speed * STEP, -60.0, 60.0)
-    if (buttons & BTN_FIRE) == 0 && g.charge > 0.0 {
-        let r: f32 = 4.0 + 8.0 * g.charge
-        var i: usize = 0
-        g.chain = 0
-        for i < g.enemies.len() {
-            let e: Enemy = g.enemies[i]
-            if (e.x - g.px) * (e.x - g.px) + (e.y - g.py) * (e.y - g.py) < r * r {
-                g.chain += 1
-                g.score += 10.0
-                g->emit(1.0, e.x, e.y, 0.5)
-                g.enemies->swap(i, g.enemies.len() - 1)
-                g.enemies->pop()
-            } else {
-                i += 1
-            }
-        }
-        g->emit(2.0, g.px, g.py, g.charge)
-        g.charge = 0.0
-    }
-    if g.enemies.len() < 2000 && g.rng->below(4) == 0 {
-        let a: f64 = f64(g.rng->range(0.0, 6.2831855))
-        g.enemies->push(
-            Enemy{
-                x: ARENA_R * f32(math::cos(a)),
-                y: ARENA_R * f32(math::sin(a)),
-                vx: 0.0,
-                vy: 0.0,
-                fuse: 0,
-            },
-        )
-    }
-    for e in mut g.enemies {
-        let dx: f32 = g.px - e.x
-        let dy: f32 = g.py - e.y
-        let d: f32 = math::sqrt(dx * dx + dy * dy) + 0.001
-        e.vx += (dx / d * 10.0 - e.vx) * 0.05
-        e.vy += (dy / d * 10.0 - e.vy) * 0.05
-        e.x += e.vx * STEP
-        e.y += e.vy * STEP
-    }
-}
-
+// Copies out as many whole rows as fit.
 fn put(out: Ptr<f32>, at: u64, row: []f32) {
     ptr::copy(ptr::add(out, usize(at)), row)
-}
-
-pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
-    if out == null {
-        return 0
-    }
-    var n: u64 = 0
-    if out_len >= 10 {
-        put(out, 0, [g.px, g.py, 0.6, 0.0, 0.8, 0.0, 0.4, 1.0, 1.0, 1.0])
-        n = 10
-    }
-    for e in g.enemies {
-        if out_len - n < 10 {
-            break
-        }
-        let angle: f32 = f32(math::atan2(f64(e.vy), f64(e.vx)))
-        put(out, n, [e.x, e.y, 0.5, angle, 0.5, 1.0, 1.0, 0.1, 0.6, 0.6])
-        n += 10
-    }
-    return n
-}
-
-pub export fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
-    if out == null {
-        return 0
-    }
-    var h = [24]f32.filled(0.0)
-    h[0] = f32(g.phase)
-    h[1] = f32(g.score)
-    h[3] = f32(g.chain)
-    h[5] = 1.0
-    h[6] = g.charge
-    h[7] = g.health
-    h[8] = 4.0
-    h[9] = 1.0
-    h[10] = f32(g.enemies.len())
-    h[11] = f32(g.tick) * STEP
-    h[12] = 1.0
-    h[13] = g.px
-    h[14] = g.py
-    h[15] = 1.0
-    h[17] = 1.0
-    h[19] = ARENA_R
-    let n: u64 = math::min(out_len, 24)
-    put(out, 0, h[..<usize(n)])
-    return n
 }
 
 pub export fn swarm_events(g: mut Game, out: ?Ptr<f32>, out_len: u64) u64 {
@@ -220,23 +341,7 @@ pub export fn swarm_events(g: mut Game, out: ?Ptr<f32>, out_len: u64) u64 {
         put(out, n, [e.kind, e.x, e.y, e.strength])
         n += 4
     }
-    g.events->clear()
+    // What didn't fit waits for the next call.
+    g.events->drop_first(usize(n / 4))
     return n
-}
-
-pub export fn swarm_hash(g: Game) u64 {
-    var h: u64 = 0xcbf29ce484222325
-    h = mix(h, g.tick)
-    h = mix(h, u64(f32.to_bits(g.px)))
-    h = mix(h, u64(f32.to_bits(g.py)))
-    for e in g.enemies {
-        h = mix(h, u64(f32.to_bits(e.x)))
-        h = mix(h, u64(f32.to_bits(e.y)))
-    }
-    return h
-}
-
-fn mix(h: u64, v: u64) u64 {
-    let x: u64 = (h ^ v) *% 0x9e3779b97f4a7c15
-    return x ^ (x >> 29)
 }

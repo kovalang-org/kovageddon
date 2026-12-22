@@ -1,0 +1,259 @@
+import std::math
+
+// One sixtieth of a second.
+fn (g: mut Game)->step(want: Input, auto: bool) {
+    g.stage_tick +%= 1
+    g.kills_heard = 0
+    let bot: bool = auto || g.demo
+    if g.act == ACT_RESULT && bot && g.stage_tick - g.act_tick > RESULT_TICKS {
+        if g.demo {
+            g->begin(DEMO_FIRST + (g.stage + 1 - DEMO_FIRST) % (DEMO_LAST + 1 - DEMO_FIRST), true)
+        } else {
+            g->proceed()
+        }
+    }
+    g.crowd->index()
+    g.crowd->survey()
+    if g.act == ACT_HERD {
+        if bot {
+            let choice: Input = g->think()
+            g->drive(choice)
+        } else {
+            g->drive(want)
+        }
+        if g.act == ACT_HERD {
+            g->touch()
+            if g.stage_tick >= g.deadline() && g.beat == 0 {
+                g->detonate(0.0, true)
+            }
+        }
+    }
+    g->burn()
+    let p: Player = g.player
+    g.crowd->steer(
+        Prey{
+            x: p.x,
+            y: p.y,
+            vx: p.vx,
+            vy: p.vy,
+            spin: g.spin,
+            arena: g.arena,
+            alive: g.act == ACT_HERD,
+        },
+    )
+    g.fx->step()
+    g->feel()
+    g->look()
+}
+
+fn (g: Game).deadline() u64 {
+    return u64(STAGE[usize(g.stage - 1)].seconds * 60.0)
+}
+
+fn toward_zero(v: f32) f32 {
+    return math::max(v - STEP, 0.0)
+}
+
+fn (g: mut Game)->drive(want: Input) {
+    var p: Player = g.player
+    p.dash_wait = toward_zero(p.dash_wait)
+    p.safe = toward_zero(p.safe)
+    let moving: f32 = math::sqrt(want.x * want.x + want.y * want.y)
+    if moving > 0.1 {
+        p.face_x = want.x / moving
+        p.face_y = want.y / moving
+    }
+    if want.dash && p.dash_wait <= 0.0 {
+        if moving <= 0.1 {
+            // Standing still, a dash goes where the player points.
+            let ax: f32 = want.aim_x - p.x
+            let ay: f32 = want.aim_y - p.y
+            let far: f32 = math::sqrt(ax * ax + ay * ay)
+            if far > 0.5 {
+                p.face_x = ax / far
+                p.face_y = ay / far
+            }
+        }
+        p.dash = DASH_TIME
+        p.dash_wait = DASH_WAIT
+        p.safe = math::max(p.safe, DASH_TIME + 0.12)
+        g.fx->burst(p.x, p.y, 0.0, 0.0, 24, 10.0, 0.22, Tint{ r: 0.3, g: 0.9, b: 1.0 })
+        g->emit(EV_DASH, p.x, p.y, 1.0)
+    }
+    var release: f32 = 0.0
+    if want.fire && g.beat == 0 {
+        p.charge = math::min(p.charge + STEP, CHARGE_TIME)
+    } else if p.charge > 0.0 {
+        release = p.charge / CHARGE_TIME
+        p.charge = 0.0
+    }
+    if p.dash > 0.0 {
+        p.dash = toward_zero(p.dash)
+        p.vx = p.face_x * DASH_SPEED
+        p.vy = p.face_y * DASH_SPEED
+        if p.dash <= 0.0 {
+            p.vx = p.face_x * RUN_SPEED
+            p.vy = p.face_y * RUN_SPEED
+        }
+    } else {
+        var speed: f32 = RUN_SPEED
+        if p.charge > 0.0 {
+            // The first moments of a charge barely slow you, a full one does.
+            speed += (CHARGE_SPEED - RUN_SPEED) * math::min(p.charge / 0.35, 1.0)
+        }
+        p.vx += (want.x * speed - p.vx) * 0.24
+        p.vy += (want.y * speed - p.vy) * 0.24
+    }
+    p.x += p.vx * STEP
+    p.y += p.vy * STEP
+    let far: f32 = math::sqrt(p.x * p.x + p.y * p.y)
+    if far > g.arena - 1.0 {
+        p.x *= (g.arena - 1.0) / far
+        p.y *= (g.arena - 1.0) / far
+    }
+    // Which way the player circles the crowd around them, for the pack to turn along.
+    let pack: Cell = g.crowd.field[coarse(p.y) * FIELD_N + coarse(p.x)]
+    if pack.count > 3.0 {
+        let cross: f32 = (pack.x - p.x) * p.vy - (pack.y - p.y) * p.vx
+        let turn: f32 = math::clamp(cross * 0.05, -1.0, 1.0)
+        g.spin += (turn - g.spin) * 0.03
+    }
+    g.player = p
+    if p.dash > 0.0 || g.stage_tick % 3 == 0 {
+        g.fx->burst(
+            p.x - p.vx * 0.03,
+            p.y - p.vy * 0.03,
+            0.0,
+            0.0,
+            2,
+            2.5,
+            0.2,
+            Tint{ r: 0.2, g: 0.8, b: 1.0 },
+        )
+    }
+    if release > 0.0 {
+        // The world holds its breath, longer the more there is to blow up.
+        let near: f32 = f32(g.crowd.count_near(p.x, p.y, 12.0)) * release
+        g.beat = BEAT
+        g.loaded = release
+        g.hush = 0.55 - 0.41 * math::min(near / 350.0, 1.0)
+        g.time_scale = g.hush
+        g.player.safe = math::max(p.safe, 0.1)
+    } else if g.beat > 0 {
+        g.beat -= 1
+        if g.beat == 0 {
+            g->detonate(g.loaded, false)
+            g.loaded = 0.0
+        }
+    }
+}
+
+// Contact with the crowd, and how close it is.
+fn (g: mut Game)->touch() {
+    let p: Player = g.player
+    var near: f32 = 0.0
+    var hit = false
+    for r in fine(p.y - 5.0)..=fine(p.y + 5.0) {
+        let a = usize(g.crowd.starts[r * GRID_N + fine(p.x - 5.0)])
+        let b = usize(g.crowd.starts[r * GRID_N + fine(p.x + 5.0) + 1])
+        for e in g.crowd.list[a..<b] {
+            // A doomed enemy is harmless: walking through your own wave should feel great.
+            if e.fuse == 0 {
+                let dx: f32 = e.x - p.x
+                let dy: f32 = e.y - p.y
+                let d: f32 = math::sqrt(dx * dx + dy * dy)
+                if d < enemy_radius(e.kind) * 0.85 + 0.45 {
+                    hit = true
+                }
+                near += math::max(1.0 - d / 5.0, 0.0)
+            }
+        }
+    }
+    g.danger += (math::min(near / 8.0, 1.0) - g.danger) * 0.15
+    if hit && p.safe <= 0.0 {
+        g->hurt()
+    }
+}
+
+fn (g: mut Game)->hurt() {
+    let x: f32 = g.player.x
+    let y: f32 = g.player.y
+    g.player.health = math::max(g.player.health, 1) - 1
+    g.player.safe = SAFE_TIME
+    g.flash = 0.5
+    g.shake = 1.0
+    g.kick = 1.0
+    g->emit(EV_HURT, x, y, 1.0)
+    let red = Tint{ r: 1.0, g: 0.15, b: 0.2 }
+    g.fx->ring(x, y, 40.0, 0.45, 1.5, red)
+    g.fx->burst(x, y, 0.0, 0.0, 60, 22.0, 0.3, red)
+    if g.player.health == 0 {
+        g.beat = 0
+        g->detonate(0.0, true)
+        return
+    }
+    // Room to breathe, and a hole in the pack: everything close is thrown back, unharmed.
+    g->shock(x, y, 8.0, 0.0, 0.0)
+}
+
+// Slow motion, shake and flash follow the chain.
+fn (g: mut Game)->feel() {
+    let rush: f32 = g.chain.rush
+    var slow: f32 = 1.0
+    if g.act == ACT_CHAIN && g.chain.count >= 30 {
+        slow = 1.0 - 0.55 * math::clamp(rush / (60.0 + 0.05 * f32(g.total)), 0.0, 1.0)
+        // The last clusters decide it: nearly there, and nearly out of fire.
+        let short: f32 = STAGE[usize(g.stage - 1)].target - g.share()
+        if short > -0.02 && short < 0.08 && g.lit < 30 {
+            slow = 0.35
+        }
+    }
+    g.kick = math::max(g.kick - 0.06, 0.0)
+    slow = math::min(slow, 1.0 - 0.7 * g.kick)
+    if g.beat > 0 {
+        g.time_scale = g.hush
+    } else if slow < g.time_scale {
+        g.time_scale += (slow - g.time_scale) * 0.25
+    } else {
+        g.time_scale += (slow - g.time_scale) * 0.07
+    }
+    g.shake *= 0.9
+    g.shake = math::max(g.shake, math::min(math::sqrt(rush) / 28.0, 1.0))
+    if g.shake < 0.01 {
+        g.shake = 0.0
+    }
+    g.flash *= 0.86
+    if g.flash < 0.01 {
+        g.flash = 0.0
+    }
+}
+
+// The platform shows about 44 units of height at zoom 1.
+fn herd_zoom(arena: f32) f32 {
+    return math::min(44.0 / (arena * 1.15), 1.0)
+}
+
+fn (g: mut Game)->look() {
+    var c: Camera = g.camera
+    c.old_x = c.x
+    c.old_y = c.y
+    c.old_zoom = c.zoom
+    let p: Player = g.player
+    var x: f32 = p.x + p.vx * 0.3
+    var y: f32 = p.y + p.vy * 0.3
+    var zoom: f32 = herd_zoom(g.arena) * (1.0 + 0.12 * p.charge / CHARGE_TIME)
+    let ease: f32
+    if g.act != ACT_HERD {
+        // Follow the fire and draw back until most of the arena is in sight.
+        x = p.x + (g.chain.x - p.x) * 0.75
+        y = p.y + (g.chain.y - p.y) * 0.75
+        zoom *= 0.78
+        ease = 0.035
+    } else {
+        ease = 0.07
+    }
+    c.x += (x - c.x) * ease
+    c.y += (y - c.y) * ease
+    c.zoom += (zoom - c.zoom) * 0.03
+    g.camera = c
+}

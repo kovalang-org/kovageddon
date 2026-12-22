@@ -1,0 +1,446 @@
+import std::math
+import std::mem
+
+const MAX_ENEMIES: usize = 10000
+
+// Fine grid: neighbours for separation, contact and blasts.
+const GRID_N: usize = 130
+const GRID_STARTS: usize = 16901
+const GRID_CELL: f32 = 1.7
+const GRID_HALF: f32 = 110.0
+
+// Coarse grid: what the pack as a whole is doing.
+const FIELD_N: usize = 44
+const FIELD_CELLS: usize = 1936
+const FIELD_CELL: f32 = 5.0
+
+const KIND_CHASER: u32 = 1
+const KIND_DARTER: u32 = 2
+const KIND_BRUTE: u32 = 3
+
+// Only the player's blast or a brute's explosion hurts this one.
+const KIND_SHIELDED: u32 = 8
+
+const DEAD: i32 = -1
+
+struct Enemy {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    vx: f32 = 0.0,
+    vy: f32 = 0.0,
+    hp: f32 = 1.0,
+    // A lasting glow after a hit, 0 to 1.
+    heat: f32 = 0.0,
+    // 0 alive, more: ticks until it blows up, DEAD: gone at the next index.
+    fuse: i32 = 0,
+    // How strong its own explosion will be, 0 to 1, and how many hops from the player's blast.
+    energy: f32 = 0.0,
+    hop: u32 = 0,
+    kind: u32 = 1,
+    // Age for chasers and brutes, lunge clock for darters.
+    clock: u32 = 0,
+    // Steps left of a set piece's march, straight on whatever the player does.
+    march: u32 = 0,
+    id: u32 = 0,
+    // Has noticed the player and follows.
+    awake: bool = false,
+}
+
+struct Cell {
+    count: f32 = 0.0,
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    vx: f32 = 0.0,
+    vy: f32 = 0.0,
+    awake: f32 = 0.0,
+}
+
+struct Crowd {
+    list: List<Enemy>,
+    spare: List<Enemy>,
+    n: usize,
+    starts: List<u32>,
+    cells: List<u32>,
+    gx: List<f32>,
+    gy: List<f32>,
+    raw: List<Cell>,
+    field: List<Cell>,
+    next_id: u32,
+}
+
+// What the crowd sees of the player.
+struct Prey {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    spin: f32,
+    arena: f32,
+    // False once the core is spent: nothing is left to follow.
+    alive: bool,
+}
+
+fn Crowd.new() Crowd {
+    return Crowd{
+        list: List<Enemy>.filled(MAX_ENEMIES, Enemy{ .. }),
+        spare: List<Enemy>.filled(MAX_ENEMIES, Enemy{ .. }),
+        n: 0,
+        starts: List<u32>.filled(GRID_STARTS, 0),
+        cells: List<u32>.filled(MAX_ENEMIES, 0),
+        gx: List<f32>.filled(MAX_ENEMIES, 0.0),
+        gy: List<f32>.filled(MAX_ENEMIES, 0.0),
+        raw: List<Cell>.filled(FIELD_CELLS, Cell{ .. }),
+        field: List<Cell>.filled(FIELD_CELLS, Cell{ .. }),
+        next_id: 0,
+    }
+}
+
+fn enemy_radius(kind: u32) f32 {
+    match kind {
+        KIND_DARTER => return 0.5
+        KIND_BRUTE => return 1.5
+        _ => return 0.55
+    }
+}
+
+fn enemy_hp(kind: u32) f32 {
+    match kind {
+        KIND_DARTER => return 0.8
+        KIND_BRUTE => return 5.0
+        _ => return 1.0
+    }
+}
+
+// The index of a position along one side of a grid of `n` cells.
+fn slot(v: f32, half: f32, cell: f32, n: usize) usize {
+    let at: f32 = (v + half) / cell
+    if at > 0.0 {
+        return math::min(usize(math::min(at, 1000.0)), n - 1)
+    }
+    return 0
+}
+
+fn fine(v: f32) usize {
+    return slot(v, GRID_HALF, GRID_CELL, GRID_N)
+}
+
+fn coarse(v: f32) usize {
+    return slot(v, GRID_HALF, FIELD_CELL, FIELD_N)
+}
+
+fn (c: mut Crowd)->add(kind: u32, x: f32, y: f32, vx: f32, vy: f32, march: u32) {
+    if c.n >= MAX_ENEMIES {
+        return
+    }
+    c.list[c.n] = Enemy{
+        x: x,
+        y: y,
+        vx: vx,
+        vy: vy,
+        hp: enemy_hp(kind),
+        kind: kind,
+        march: march,
+        id: c.next_id,
+        ..
+    }
+    c.next_id +%= 1
+    c.n += 1
+}
+
+// Drops the dead and sorts the rest into grid order, so neighbours sit side by side in memory.
+fn (c: mut Crowd)->index() {
+    for s in mut c.starts {
+        s.* = 0
+    }
+    for i in 0..<c.n {
+        let e: Enemy = c.list[i]
+        if e.fuse != DEAD {
+            let cell: usize = fine(e.y) * GRID_N + fine(e.x)
+            c.cells[i] = u32(cell)
+            c.starts[cell] += 1
+        }
+    }
+    var total: u32 = 0
+    for s in mut c.starts {
+        let count: u32 = s
+        s.* = total
+        total += count
+    }
+    for i in 0..<c.n {
+        let e: Enemy = c.list[i]
+        if e.fuse != DEAD {
+            let cell = usize(c.cells[i])
+            let to = usize(c.starts[cell])
+            c.starts[cell] += 1
+            c.spare[to] = e
+            c.gx[to] = e.x
+            c.gy[to] = e.y
+        }
+    }
+    // Each start has moved on to its cell's end: shift them back by one.
+    for i in (1..<GRID_STARTS).reversed() {
+        c.starts[i] = c.starts[i - 1]
+    }
+    c.starts[0] = 0
+    c.n = usize(total)
+    mem::swap(mut c.list, mut c.spare)
+}
+
+// Sums the crowd into coarse cells, then blurs each over its neighbours.
+fn (c: mut Crowd)->survey() {
+    for cell in mut c.raw {
+        cell.* = Cell{ .. }
+    }
+    for e in c.list[..<c.n] {
+        if e.fuse == 0 {
+            let cell: mut Cell = mut c.raw[coarse(e.y) * FIELD_N + coarse(e.x)]
+            cell.count += 1.0
+            cell.x += e.x
+            cell.y += e.y
+            cell.vx += e.vx
+            cell.vy += e.vy
+            cell.awake += f32(u32(e.awake))
+        }
+    }
+    for row in 0..<FIELD_N {
+        for col in 0..<FIELD_N {
+            var sum = Cell{ .. }
+            for r in (math::max(row, 1) - 1)..<math::min(row + 2, FIELD_N) {
+                for near in (
+                    c.raw[(r * FIELD_N + math::max(col, 1) - 1)..<(
+                        r * FIELD_N + math::min(col + 2, FIELD_N)
+                    )]
+                ) {
+                    sum.count += near.count
+                    sum.x += near.x
+                    sum.y += near.y
+                    sum.vx += near.vx
+                    sum.vy += near.vy
+                    sum.awake += near.awake
+                }
+            }
+            if sum.count > 0.0 {
+                let k: f32 = 1.0 / sum.count
+                sum.x *= k
+                sum.y *= k
+                sum.vx *= k
+                sum.vy *= k
+                sum.awake *= k
+            }
+            c.field[row * FIELD_N + col] = sum
+        }
+    }
+}
+
+struct Push {
+    x: f32,
+    y: f32,
+}
+
+// How hard the neighbours of a place press on it, and which way.
+fn (c: Crowd).pressure(x: f32, y: f32, reach: f32) Push {
+    let col: usize = fine(x)
+    let row: usize = fine(y)
+    let left: usize = math::max(col, 1) - 1
+    let right: usize = math::min(col + 2, GRID_N)
+    var sx: f32 = 0.0
+    var sy: f32 = 0.0
+    let inverse: f32 = 1.0 / reach
+    for r in (math::max(row, 1) - 1)..<math::min(row + 2, GRID_N) {
+        let a = usize(c.starts[r * GRID_N + left])
+        let b = usize(c.starts[r * GRID_N + right])
+        let xs: []f32 = c.gx[a..<b]
+        let ys: []f32 = c.gy[a..<b]
+        for i, ox in xs {
+            let dx: f32 = x - ox
+            let dy: f32 = y - ys[i]
+            let d2: f32 = dx * dx + dy * dy
+            if d2 < reach * reach && d2 > 0.000001 {
+                let d: f32 = math::sqrt(d2)
+                let k: f32 = (1.0 - d * inverse) / d
+                sx += dx * k
+                sy += dy * k
+            }
+        }
+    }
+    return Push{ x: sx, y: sy }
+}
+
+const LUNGE_WAIT: u32 = 150
+const LUNGE_AIM: u32 = 180
+const LUNGE_END: u32 = 206
+
+fn (c: mut Crowd)->steer(prey: Prey) {
+    for i in 0..<c.n {
+        var e: Enemy = c.list[i]
+        e.clock +%= 1
+        e.heat *= 0.94
+        if e.fuse > 0 {
+            e.vx *= 0.9
+            e.vy *= 0.9
+        } else {
+            e.hp = math::min(e.hp + 0.25 * STEP, enemy_hp(e.kind))
+            let brute: bool = e.kind == KIND_BRUTE
+            let cell: Cell = c.field[coarse(e.y) * FIELD_N + coarse(e.x)]
+            // Some run ahead of the player to cut the corner, so circling isn't free.
+            let lead: f32
+            if e.id % 5 == 0 {
+                lead = 0.8
+            } else {
+                lead = 0.1
+            }
+            var dx: f32 = prey.x + prey.vx * lead - e.x
+            var dy: f32 = prey.y + prey.vy * lead - e.y
+            let d: f32 = math::sqrt(dx * dx + dy * dy) + 0.001
+            dx /= d
+            dy /= d
+            if !prey.alive || d > LOSE {
+                e.awake = false
+            } else if d < NOTICE || (d < NOTICE * 1.4 && cell.awake > 0.5) {
+                e.awake = true
+            }
+            let own_pace: f32 = 0.86 + 0.24 * f32(e.id % 16) / 15.0
+            var pace: f32 = CHASE_SPEED * own_pace
+            var grip: f32 = 3.6
+            if brute {
+                pace *= 0.62
+                grip = 1.6
+            }
+            var wx: f32 = dx * pace
+            var wy: f32 = dy * pace
+            var social = true
+            if e.march > 0 {
+                e.march -= 1
+                wx = e.vx
+                wy = e.vy
+                social = false
+            } else if !e.awake {
+                // Idles with its own pack, turning slowly about the middle of it.
+                e.clock = math::min(e.clock, 60)
+                social = false
+                grip = 1.5
+                wx = 0.0
+                wy = 0.0
+                if cell.count > 1.5 {
+                    let hx: f32 = cell.x - e.x
+                    let hy: f32 = cell.y - e.y
+                    wx = hx * 0.35 + hy * 0.8 + cell.vx * 0.6
+                    wy = hy * 0.35 - hx * 0.8 + cell.vy * 0.6
+                    let w: f32 = math::sqrt(wx * wx + wy * wy)
+                    if w > 2.5 {
+                        wx *= 2.5 / w
+                        wy *= 2.5 / w
+                    }
+                }
+            } else if e.kind == KIND_DARTER {
+                if e.clock < LUNGE_WAIT {
+                    // Prowls around the player at a distance.
+                    if d < 16.0 {
+                        wx = -dy * pace * prey.spin
+                        wy = dx * pace * prey.spin
+                    }
+                } else if e.clock < LUNGE_AIM {
+                    if d > 20.0 {
+                        e.clock = LUNGE_WAIT - 20
+                    } else {
+                        wx = -dx * 2.0
+                        wy = -dy * 2.0
+                        grip = 8.0
+                        e.heat = math::max(e.heat, 0.7)
+                    }
+                } else if e.clock == LUNGE_AIM {
+                    e.vx = dx * 27.0
+                    e.vy = dy * 27.0
+                } else if e.clock < LUNGE_END {
+                    wx = e.vx
+                    wy = e.vy
+                    social = false
+                } else {
+                    e.clock = e.id % 60
+                }
+            }
+            if social {
+                // The pack turns the way the player circles it, holds together and moves as one.
+                wx += -dy * prey.spin * 2.2
+                wy += dx * prey.spin * 2.2
+                if cell.count > 1.5 {
+                    wx += math::clamp((cell.x - e.x) * 0.9, -2.5, 2.5)
+                    wy += math::clamp((cell.y - e.y) * 0.9, -2.5, 2.5)
+                    wx += (cell.vx - wx) * 0.3
+                    wy += (cell.vy - wy) * 0.3
+                }
+            }
+            let reach: f32
+            if brute {
+                reach = 1.7
+            } else {
+                reach = SPACING
+            }
+            let push: Push = c.pressure(e.x, e.y, reach)
+            // Turning is limited, so the pack flows round a corner like a school of fish. The
+            // neighbours' pressure isn't, or it would fold into itself.
+            var ax: f32 = (wx - e.vx) * grip
+            var ay: f32 = (wy - e.vy) * grip
+            let a2: f32 = ax * ax + ay * ay
+            if a2 > TURN_LIMIT * TURN_LIMIT {
+                let k: f32 = TURN_LIMIT / math::sqrt(a2)
+                ax *= k
+                ay *= k
+            }
+            e.vx += (ax + push.x * PRESSURE) * STEP
+            e.vy += (ay + push.y * PRESSURE) * STEP
+        }
+        let v2: f32 = e.vx * e.vx + e.vy * e.vy
+        if v2 > 1600.0 {
+            let k: f32 = 40.0 / math::sqrt(v2)
+            e.vx *= k
+            e.vy *= k
+        }
+        e.x += e.vx * STEP
+        e.y += e.vy * STEP
+        let r2: f32 = e.x * e.x + e.y * e.y
+        let edge: f32 = prey.arena - 1.0
+        if r2 > edge * edge {
+            let k: f32 = edge / math::sqrt(r2)
+            e.x *= k
+            e.y *= k
+        }
+        c.list[i] = e
+    }
+}
+
+// How many live enemies the grid had within `reach` of a place, at most a few cells away.
+fn (c: Crowd).count_near(x: f32, y: f32, reach: f32) u32 {
+    var found: u32 = 0
+    for r in fine(y - reach)..=fine(y + reach) {
+        let a = usize(c.starts[r * GRID_N + fine(x - reach)])
+        let b = usize(c.starts[r * GRID_N + fine(x + reach) + 1])
+        for i in a..<b {
+            let dx: f32 = c.gx[i] - x
+            let dy: f32 = c.gy[i] - y
+            if dx * dx + dy * dy < reach * reach {
+                found += 1
+            }
+        }
+    }
+    return found
+}
+
+// How the herd is doing, for tuning.
+pub struct Shape {
+    // The share that follows the player.
+    pub awake: f64,
+    // Mean number of others within 1.6 units.
+    pub tight: f64,
+}
+
+pub fn (g: Game).shape() Shape {
+    var awake: f64 = 0.0
+    var close: f64 = 0.0
+    for e in g.crowd.list[..<g.crowd.n] {
+        awake += f64(u32(e.awake))
+        close += f64(g.crowd.count_near(e.x, e.y, 1.6)) - 1.0
+    }
+    let n: f64 = math::max(f64(g.crowd.n), 1.0)
+    return Shape{ awake: awake / n, tight: close / n }
+}

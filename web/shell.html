@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Swarm: one blast, take them all</title>
+<meta name="description" content="Herd thousands of them into one tight pack, then set it off. One blast per stage. A new swarm every day.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Swarm: one blast, take them all">
+<meta property="og:description" content="Herd thousands of them into one tight pack, then set it off. How much of the swarm can you take with one blast?">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#02040a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2302040a'/%3E%3Cpath d='M16 4l9 22-9-6-9 6z' fill='%2359ebff'/%3E%3C/svg%3E">
+<style>
+html,body{margin:0;height:100%;background:#02040a;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none;cursor:crosshair}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:18px;background:#02040a;color:#7f9ec7;font:500 13px/1.5 system-ui,sans-serif;text-align:center;transition:opacity .35s}
+#load.done{opacity:0;pointer-events:none}
+#bar{width:min(240px,60vw);height:2px;background:#12203a;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#59ebff;box-shadow:0 0 12px #59ebff;transition:width .2s}
+#made{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:500 12px system-ui,sans-serif;color:#8fa8cc;opacity:0;text-decoration:none;transition:opacity .3s;pointer-events:none;padding:6px}
+#made:hover,#made:focus-visible{color:#fff;text-decoration:underline}
+#share{position:fixed;left:50%;bottom:max(5vh,calc(env(safe-area-inset-bottom) + 18px));transform:translateX(-50%);padding:11px 26px;border:1px solid #ffb84d88;border-radius:99px;background:#0a0f1ecc;color:#ffd08a;font:600 15px system-ui,sans-serif;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .3s}
+#share:hover{background:#1c1a22}
+.on{opacity:1!important;pointer-events:auto!important}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0" aria-label="Swarm, a game"></canvas>
+<div id="load" role="status"><div id="bar"><i></i></div><span id="msg">Waking the swarm</span></div>
+<button id="share" type="button">Share</button>
+<a id="made" href="https://kovalang.org" target="_blank" rel="noopener">written in Kova</a>
+<script>
+var $ = function (id) { return document.getElementById(id); };
+// Test hooks: every query parameter becomes the command-line flag of the same name (?seed=7&stage=2&auto&at=9).
+var args = []; new URLSearchParams(location.search).forEach(function (v, k) {
+  if (['seed', 'stage', 'at', 'size', 'quality', 'bench'].includes(k) && /^[\d.,x]+$/.test(v)) args.push('--' + k, v);
+  else if (['auto', 'title', 'touch'].includes(k)) args.push('--' + k);
+});
+function fail(text) { $('load').classList.remove('done'); $('bar').style.display = 'none'; $('msg').textContent = text; }
+var Module = {
+  canvas: $('canvas'), arguments: args,
+  setStatus: function (s) { var m = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(s || ''); if (m) document.querySelector('#bar i').style.width = 100 * m[1] / m[2] + '%'; },
+  printErr: function (s) { console.error(s); if (/no usable OpenGL/.test(s)) fail('Swarm needs WebGL 2, which this browser or graphics driver does not offer.'); },
+  onAbort: function () { fail('Swarm stopped working. Reload the page to try again.'); }
+};
+window.swarmReady = function () { $('load').classList.add('done'); $('canvas').focus(); };
+(function () {
+  var shot = null, now = { phase: 0, stage: 1, percent: 0, daily: 0 }, share = $('share');
+  window.swarmPhase = function (phase, stage, percent, daily) {
+    now = { phase: phase, stage: stage, percent: percent, daily: daily }; shot = null;
+    $('made').classList.toggle('on', phase === 0);
+    var result = phase === 2 || phase === 4 || phase === 5;
+    share.classList.remove('on'); share.textContent = 'Share';
+    if (result) setTimeout(function () { if (now.phase === phase) share.classList.add('on'); }, 500);
+  };
+  window.swarmCapture = function (canvas) { canvas.toBlob(function (b) { shot = b; }, 'image/png'); };
+  function text() { return 'Swarm' + (now.daily ? ' #' + now.daily : '') + ', stage ' + now.stage + ': ' + now.percent.toFixed(1) + '% with one blast'; }
+  function copy() { return navigator.clipboard.writeText(text() + ' ' + url()).then(function () { share.textContent = 'Copied'; }, function () { share.textContent = 'Could not copy'; }); }
+  function url() { return location.origin + location.pathname + (now.daily ? '' : location.search); }
+  share.addEventListener('click', function () {
+    var data = { text: text(), url: url() }, file = shot && new File([shot], 'swarm.png', { type: 'image/png' });
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) data.files = [file];
+    if (navigator.share) navigator.share(data).catch(function (e) { if (e.name !== 'AbortError') copy(); }); else copy();
+    $('canvas').focus();
+  });
+})();
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

@@ -1,0 +1,39 @@
+// One layer of an explosion. glow carries its age 0..1: white-hot for the first frames, then the chain's
+// colour, then torn apart by noise into dark smoke-like wisps.
+uniform mat4 u_vp;
+uniform vec3 u_right, u_up, u_eye;
+uniform float u_gain;
+#ifdef VERT
+layout(location=0) in vec2 a_pos;
+layout(location=3) in vec4 i_a;  // x y z seed
+layout(location=4) in vec4 i_b;
+layout(location=5) in vec4 i_c;  // b age strength -
+out vec2 v_p; out vec3 v_col; out float v_t, v_seed, v_str;
+void main(){
+  float t = i_c.y, e = 1.0 - t; v_t = t; v_seed = i_a.w; v_str = i_c.z;
+  float r = i_b.x*(0.40 + 0.75*(1.0 - e*e*e*e));
+  v_p = a_pos*1.25; v_col = vec3(i_b.zw, i_c.x);
+  vec3 c = i_a.xyz + vec3(0.0, 0.0, 0.4 + 0.45*i_b.x + t*0.8);
+  gl_Position = u_vp*vec4(c + (u_right*v_p.x + u_up*v_p.y)*r, 1.0);
+}
+#else
+in vec2 v_p; in vec3 v_col; in float v_t, v_seed, v_str;
+out vec4 o_col;
+float h2(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+  return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y); }
+void main(){
+  float r = length(v_p); if (r > 1.25) discard;
+  vec2 q = v_p/(r + 0.35)*(r*2.2 - v_t*1.6) + v_seed*17.0;         // noise streams outwards
+  float f = vn(q*2.0)*0.58 + vn(q*4.6 + 3.1)*0.30 + vn(q*9.7)*0.12;
+  float body = 1.0 - r + (f - 0.5)*(0.75 + 0.5*v_t) - v_t*v_t*0.85;
+  float dens = smoothstep(0.02, 0.38, body), heat = clamp(body*1.25 + 0.30 - v_t*1.35, 0.0, 1.0)*(1.0 - v_t);
+  float flash = exp(-v_t*16.0);
+  vec3 amber = mix(v_col, vec3(1.0, 0.50, 0.12), 0.30);
+  vec3 c = v_col*0.16*(1.0 - v_t) + amber*smoothstep(0.02, 0.40, heat)*1.5 + mix(amber, vec3(1.0, 0.93, 0.82), 0.75)*smoothstep(0.42, 0.85, heat)*4.0;
+  float core = exp(-r*r*7.0)*flash;
+  c += vec3(1.0, 0.95, 0.88)*(core*9.0 + dens*flash*2.5);
+  float a = max(dens*(1.0 - v_t*v_t), core);
+  o_col = vec4(c*a*u_gain*v_str, clamp(a*mix(0.30, 0.75, heat + flash)*v_str, 0.0, 0.92));
+}
+#endif

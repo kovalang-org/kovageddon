@@ -8,11 +8,12 @@ cd "$(dirname "$0")/.."
 mkdir -p .deps
 deps=$PWD/.deps
 
-[ -d "$deps/raylib" ] || git clone -q --depth 1 -b 6.2 https://github.com/raysan5/raylib "$deps/raylib"
+[ -d "$deps/raylib" ] || git -c advice.detachedHead=false clone -q --depth 1 -b 6.2 https://github.com/raysan5/raylib "$deps/raylib"
 [ "${1:-}" = web ] || exit 0
+[ -x /usr/bin/clang ] || { echo "Kova's own build needs /usr/bin/clang: install Clang first" >&2; exit 1; }
 
 if [ ! -d "$deps/emsdk" ]; then
-    git clone -q --depth 1 -b 7.0.5 https://github.com/emscripten-core/emsdk "$deps/emsdk"
+    git -c advice.detachedHead=false clone -q --depth 1 -b 7.0.5 https://github.com/emscripten-core/emsdk "$deps/emsdk"
     "$deps/emsdk/emsdk" install 7.0.5
     "$deps/emsdk/emsdk" activate 7.0.5
 fi

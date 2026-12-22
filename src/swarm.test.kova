@@ -114,10 +114,18 @@ test "odd input is harmless" {
     }
 }
 
-test "every stage plays out for ten minutes without a panic" {
-    var g: Game = swarm_new(6)
-    swarm_start_stage(mut g, 4)
-    g->frames(36000, 0.0, 0.0, BTN_AUTO)
+test "every stage plays out to a result without a panic" {
+    for stage in 1..=u32(8) {
+        var g: Game = swarm_new(6)
+        swarm_start_stage(mut g, stage)
+        for _ in 0..<5000 {
+            g->frames(1, 0.0, 0.0, BTN_AUTO)
+            if g.act == ACT_RESULT {
+                break
+            }
+        }
+        testing::expect(g.act == ACT_RESULT)
+    }
 }
 
 test "zen: dying or running out of time brings the next swarm, and every kill is counted" {

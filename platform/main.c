@@ -275,8 +275,10 @@ static void draw(int w, int h, float dt, bool to_image) {
     // the intro looks at the whole arena, drifting in, then goes to where the game wants the camera
     if (A.wide > .001f) {
         float t = INTRO - A.intro, k = clampf((t - INTRO_PUSH)/(INTRO - INTRO_PUSH), 0, 1), in = A.intro > 0 ? 1 - k*k*k*(k*(6*k - 15) + 10) : A.wide_from*A.wide; if (A.intro > 0) A.wide_from = in;
-        float a = (float)w/(float)h; bool upright = (float)h > (float)w*1.1f; float all = v.arena*(upright ? fmaxf(2.15f, 2.22f/a) : fmaxf(2.28f, 3.8f/a)), far = fmaxf(44, 36/a)/all*(1 + .03f*fminf(t, INTRO));
+        float a = (float)w/(float)h; bool upright = (float)h > (float)w*1.1f; float hu = (float)h/fminf((float)h/100, (float)w/82), size = upright ? fmaxf(fmaxf(2.15f, 2.22f/a), 2.03f*hu/(hu - INTRO_TOP - INTRO_BELOW - 23)) : fmaxf(2.28f, 3.8f/a), all = v.arena*size, far = fmaxf(44, 36/a)/all*(1 + .03f*fminf(t, INTRO));
         v.zoom *= powf(far/zoom, in); v.cam_x = v.cam_x*(1 - in) - (upright ? 0 : .175f*all*a)*in; v.cam_y = v.cam_y*(1 - in) - .05f*v.arena*in;   // wide: the words have the left side
+        // a short screen, as under the bars of a phone's browser: up, clear of the words below
+        if (upright) v.cam_y -= fmaxf(0, .515f + 1.015f/size - (fminf(hu*.5f + 42, hu - INTRO_BELOW) - 2)/hu)*all*in;
     }
     // the number owns the top of the picture during the chain, so the action moves down
     static float lift; lift += ((phase == SWARM_PHASE_CHAIN ? 1 : res ? .5f : 0) - lift)*(1 - expf(-dt*3)); v.cam_y += lift*44/v.zoom*.085f;

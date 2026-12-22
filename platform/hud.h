@@ -7,6 +7,9 @@
 #define INTRO_COUNT .30f
 #define INTRO_COUNTED 1.25f
 #define INTRO_PUSH 2.60f
+// Upright, in hundredths of the height or 82nds of the width: where the words start, and the room the ones below the arena need.
+#define INTRO_TOP 4
+#define INTRO_BELOW 35
 enum { DEVICE_COMPUTER, DEVICE_TOUCH, DEVICE_PAD };   // what the player used last
 typedef struct {
     int w, h; float time, dt;

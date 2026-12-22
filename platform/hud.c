@@ -96,7 +96,7 @@ static void intro(const HudIn *in, int stage, float target, bool tall, float U) 
     const char *name = stage >= 1 && stage <= 8 ? NAME[stage] : "";
     float ax = tall ? .5f : 0, x = tall ? W*.5f : W*.06f - W*.10f*gone*gone, max_w = W*(tall ? .86f : .345f)*fly, seen = clamp01((t - INTRO_COUNT)*10), beat = done ? expf(-(t - INTRO_COUNTED)*8) : 0;
     float big = (tall ? U*10 : U*13)*fly, digits = (tall ? U*11 : U*17)*fly, w = text_width(full, digits); if (w > max_w) digits *= max_w/w;
-    float label = U*(tall ? 4.2f : 5)*fly, y1 = tall ? H*.5f - U*64*fly : H*.5f - U*33*fly, y2 = tall ? H*.5f + U*42*fly : H*.5f + U*1*fly;
+    float label = U*(tall ? 4.2f : 5)*fly, y1 = tall ? fmaxf(H*.5f - U*64, U*INTRO_TOP) - U*64*(fly - 1) : H*.5f - U*33*fly, y2 = tall ? fminf(H*.5f + U*42, H - U*INTRO_BELOW) + U*42*(fly - 1) : H*.5f + U*1*fly;
     snprintf(b, sizeof b, "STAGE %d", stage); slam(b, x, y1, label, ax, max_w, t, 0, AMBER, a);
     w = text_width(name, big); if (w > max_w) big *= max_w/w;
     slam(name, x, y1 + label*1.9f, big, ax, max_w, t - .10f, 1, WHITE, a);

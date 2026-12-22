@@ -5,7 +5,7 @@ layout(location=0) in vec2 a_pos;
 layout(location=3) in vec4 i_a;  // x0 y0 x1 y1 in pixels, y down
 layout(location=4) in vec4 i_b;  // half width, glow radius, shadow, unused
 layout(location=5) in vec4 i_c;  // rgba
-out vec2 v_p; flat out vec4 v_s; flat out vec4 v_b; flat out vec4 v_col;
+out vec2 v_p; out vec4 v_s; out vec4 v_b; out vec4 v_col;
 void main(){
   vec2 d = i_a.zw - i_a.xy; float len = length(d); d = len > 1e-4 ? d/len : vec2(1.0, 0.0);
   float e = i_b.x + max(i_b.y, 1.0)*2.2 + 1.5;
@@ -15,7 +15,7 @@ void main(){
   gl_Position = vec4(v_p.x/u_size.x*2.0 - 1.0, 1.0 - v_p.y/u_size.y*2.0, 0.0, 1.0);
 }
 #else
-in vec2 v_p; flat in vec4 v_s; flat in vec4 v_b; flat in vec4 v_col;
+in vec2 v_p; in vec4 v_s; in vec4 v_b; in vec4 v_col;
 out vec4 o_col;
 void main(){
   vec2 pa = v_p - v_s.xy, ba = v_s.zw - v_s.xy;

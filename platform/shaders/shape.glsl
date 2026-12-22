@@ -1,4 +1,5 @@
 // Lit low-poly solids: the swarm, the player, pickups and flying shards. Opaque on purpose: thousands of
+// No "flat" varyings, here or in hud.glsl: on an iPhone what uses them may not be drawn at all. Constant values come through anyway.
 // them occlude each other instead of adding up to white.
 uniform mat4 u_vp;
 uniform float u_time, u_mirror, u_px;       // u_px: world units per pixel at the camera target
@@ -10,7 +11,7 @@ layout(location=2) in vec3 a_edge;
 layout(location=3) in vec4 i_a; // x y z angle
 layout(location=4) in vec4 i_b; // scale kind r g
 layout(location=5) in vec4 i_c; // b glow lean speed
-out vec3 v_edge, v_nrm, v_col, v_world, v_light, v_ldir; out float v_glow, v_scale; flat out float v_kind; out float v_life;
+out vec3 v_edge, v_nrm, v_col, v_world, v_light, v_ldir; out float v_glow, v_scale; out float v_kind; out float v_life;
 void rot(inout vec3 a, inout vec3 b, float t, int axis){
   float c = cos(t), s = sin(t); mat2 m = mat2(c, s, -s, c);
   if (axis == 0) { a.yz = m*a.yz; b.yz = m*b.yz; } else if (axis == 1) { a.xz = m*a.xz; b.xz = m*b.xz; } else { a.xy = m*a.xy; b.xy = m*b.xy; }
@@ -47,7 +48,7 @@ void main(){
   gl_Position = u_vp*vec4(w, 1.0);
 }
 #else
-in vec3 v_edge, v_nrm, v_col, v_world, v_light, v_ldir; in float v_glow, v_scale; flat in float v_kind; in float v_life;
+in vec3 v_edge, v_nrm, v_col, v_world, v_light, v_ldir; in float v_glow, v_scale; in float v_kind; in float v_life;
 out vec4 o_col;
 void main(){
   vec3 n = normalize(v_nrm), v = normalize(u_eye - v_world), l = normalize(v_ldir);

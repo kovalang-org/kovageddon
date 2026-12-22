@@ -16,7 +16,7 @@
 #define TRAIL_SIZE 768
 #define LIGHT_SIZE 256
 #define WAVE_SIZE 256
-#define GLOSS_SIZE TRAIL_SIZE    // cell on cell
+#define GLOSS_SIZE 512
 #define FLOOR_N 100
 #define PILLARS 420
 #define DUST 500
@@ -593,7 +593,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
         full_quad(); src = d;
     }
     glUseProgram(R.upp); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    for (int i = R.levels - 1; i > 0; i--) {
+    for (int i = R.levels - 1; i > 1; i--) {
         Target *s = &R.bloom[i], *d = &R.bloom[i - 1]; glBindFramebuffer(GL_FRAMEBUFFER, d->fbo); glViewport(0, 0, d->w, d->h);
         utex(R.upp, "u_tex", 0, s->tex); u2(R.upp, "u_texel", 1.0f/(float)s->w, 1.0f/(float)s->h); u1(R.upp, "u_k", .58f);
         full_quad();
@@ -615,7 +615,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     // composite
     glBindFramebuffer(GL_FRAMEBUFFER, to_image ? R.out.fbo : 0); glViewport(0, 0, R.w, R.h);
     GLuint p = R.final; glUseProgram(p);
-    utex(p, "u_tex", 0, R.scene.tex); utex(p, "u_bloom", 1, R.bloom[0].tex); utex(p, "u_hud", 2, R.hudt.tex);
+    utex(p, "u_tex", 0, R.scene.tex); utex(p, "u_bloom", 1, R.bloom[0].tex); utex(p, "u_hud", 2, R.hudt.tex); utex(p, "u_bloom2", 3, R.bloom[R.levels > 1 ? 1 : 0].tex);
     u1(p, "u_k", .50f + .15f*v->flash); u1(p, "u_ca", v->ca); u1(p, "u_flash", v->flash); u1(p, "u_dim", v->dim); u1(p, "u_hurt", v->hurt);
     u1(p, "u_time", v->time); u1(p, "u_aspect", (float)R.w/(float)R.h); u1(p, "u_drain", v->drain);
     glUniform3fv(loc(p, "u_eye"), 1, R.eye); glUniform3fv(loc(p, "u_fwd"), 1, R.fwd); glUniform3fv(loc(p, "u_right"), 1, R.right); glUniform3fv(loc(p, "u_up"), 1, R.up); u1(p, "u_tan", R.tan_half);

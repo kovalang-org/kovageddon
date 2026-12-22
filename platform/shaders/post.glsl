@@ -16,10 +16,8 @@ uniform float u_k;
 #ifdef DOWN
 #ifdef FIRST
 vec3 s(float x, float y){ vec3 c = min(texture(u_tex, v_uv + vec2(x, y)*u_texel).rgb, vec3(16.0)); return c*smoothstep(0.10, 1.1, max(c.r, max(c.g, c.b))); }   // keeps only what is bright
-float kw(vec3 c){ return 1.0/(1.0 + max(c.r, max(c.g, c.b))); }
-void main(){  // from full size to half: four taps of 2x2 see every pixel, the levels below do the smoothing; single hot pixels weigh less
-  vec3 j=s(-1.,1.),k=s(1.,1.),l=s(-1.,-1.),m=s(1.,-1.);
-  float a=kw(j),b=kw(k),c=kw(l),d=kw(m); o_col = vec4((j*a+k*b+l*c+m*d)/(a+b+c+d), 1.0);
+void main(){  // from full size to half: four taps of 2x2 see every pixel, and the levels below do the smoothing
+  o_col = vec4((s(-1.,1.) + s(1.,1.) + s(-1.,-1.) + s(1.,-1.))*0.25, 1.0);
 }
 #else
 vec3 s(float x, float y){ return texture(u_tex, v_uv + vec2(x, y)*u_texel).rgb; }
@@ -45,11 +43,11 @@ void main(){ o_col = vec4(u_sky, 1.0); }
 void main(){ o_col = vec4(0.0, 0.0, 0.0, u_k); }
 #endif
 #ifdef FINAL
-uniform sampler2D u_bloom, u_hud;
+uniform sampler2D u_bloom, u_bloom2, u_hud;
 uniform float u_ca, u_flash, u_dim, u_hurt, u_time, u_aspect, u_drain, u_tan;
 uniform vec3 u_eye, u_fwd, u_right, u_up;
 uniform vec4 u_shock[4]; uniform int u_shocks;   // x y radius strength, in the arena
-vec3 hdr(vec2 uv){ return texture(u_tex, uv).rgb + texture(u_bloom, uv).rgb*u_k; }
+vec3 hdr(vec2 uv){ return texture(u_tex, uv).rgb + mix(texture(u_bloom, uv).rgb, texture(u_bloom2, uv).rgb, 0.58)*u_k; }    // the last step up is taken here
 void main(){
   vec2 uv = v_uv, q = v_uv - 0.5, a = q*vec2(min(u_aspect, 1.6), 1.0); float r2 = dot(a, a), lens = 0.0;
   if (u_shocks > 0) {                                               // refraction: bend the picture along each shock front
@@ -57,8 +55,9 @@ void main(){
     vec2 p = u_eye.xy - d.xy*(u_eye.z/min(d.z, -1e-3));
     for (int i = 0; i < u_shocks; i++) {
       vec2 w = p - u_shock[i].xy; float r = length(w) + 1e-3, x = (r - u_shock[i].z)/(1.2 + 0.10*u_shock[i].z);
-      float k = u_shock[i].w*exp(-x*x)*(0.6 - x);
-      vec3 wd = vec3(w/r, 0.0); uv -= vec2(dot(wd, u_right)/u_aspect, dot(wd, u_up))*k*0.030; lens += u_shock[i].w*exp(-x*x);
+      if (x*x > 8.0) continue;
+      float k = u_shock[i].w*exp(-x*x); vec3 wd = vec3(w/r, 0.0);
+      uv -= vec2(dot(wd, u_right)/u_aspect, dot(wd, u_up))*k*(0.6 - x)*0.030; lens += k;
     }
   }
   vec2 o = q*(r2*u_ca + 0.0008*min(lens, 1.0));

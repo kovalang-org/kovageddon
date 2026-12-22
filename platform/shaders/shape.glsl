@@ -78,7 +78,7 @@ void main(){
   c += hero*(v_col*(0.55 + 0.9*key) + vec3(0.25, 0.30, 0.32)*key);
   vec3 edge = mix(v_col*v_col, hot, clamp(g, 0.0, 1.0))*(0.08 + 0.95*min(g*g, 1.6))*v_life*mix(0.35, 1.0, contact) + hero*vec3(0.9, 1.1, 1.2) + v_light*(0.10 + 0.5*ndl);
   c = mix(c, edge, line*mix(0.80, 1.0, hero));
-  if (u_mirror > 0.5) c *= 0.34*exp(-v_world.z*0.9);
+  if (u_mirror > 0.5) c *= 0.34*exp(-max(v_world.z, -0.5)*0.9);       // max: a face seen edge-on is sampled outside itself, and would flare
   o_col = vec4(c, 1.0);
 }
 #endif

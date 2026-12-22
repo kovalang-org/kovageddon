@@ -173,9 +173,9 @@ static void choice(const HudIn *in, HudBox b, const char *name, const char *sub,
     float lit = on ? 1 : touch ? .55f : 0;                           // a finger has nothing to choose first: both are ready
     fill(b.x, b.y, b.w, b.h, U*2.4f, BLACK, .78f); if (lit > 0) fill(b.x + U*.4f, b.y + U*.4f, b.w - U*.8f, b.h - U*.8f, U*2.1f, c, .16f*lit);
     box(b.x, b.y, b.w, b.h, U*2.4f, U*(.13f + .13f*lit), mixc(DIM, c, .35f + .65f*lit), on ? .7f + .3f*pulse : .8f);
-    text(name, x, b.y + U*2.7f, U*3.9f, 0, .15f, U*(.5f + .9f*lit), mixc(DIM, c, .45f + .55f*lit), 1);
+    text(name, x, b.y + U*2.85f, U*3.6f, 0, .15f, U*(.5f + .9f*lit), mixc(DIM, c, .45f + .55f*lit), 1);
     text(sub, x, b.y + U*8.1f, U*2.0f, 0, .13f, 0, WHITE, .72f + .23f*lit);
-    float room = right - x - text_width(name, U*3.9f) - U*3, s = U*2.0f, w = text_width(score, s); if (w > room) s *= room/w;
+    float room = right - x - text_width(name, U*3.6f) - U*2.4f, s = U*2.0f, w = text_width(score, s); if (w > room) s *= room/w;
     text(score, right, b.y + U*2.7f, s, 1, .14f, 0, WHITE, .95f); text(more, right, b.y + U*5.5f, U*1.35f, 1, .13f, 0, DIM, .95f);
 }
 static void corner(const HudIn *in) {
@@ -187,15 +187,14 @@ static void toggle(HudBox b, const char *name, bool on, bool here, float U) {
     box(b.x, b.y, b.w, b.h, U*2, U*(here ? .24f : .13f), here ? CYAN : DIM, here ? 1 : .7f); float cx = b.x + b.w*.5f;
     text(name, cx, b.y + U*2.2f, U*1.5f, .5f, .13f, 0, WHITE, .9f); text(on ? "ON" : "OFF", cx, b.y + U*5.3f, U*2.3f, .5f, .15f, on ? U*.7f : 0, on ? CYAN : DIM, on ? 1 : .8f);
 }
-static void pause_screen(const HudIn *in, int stage, bool zen, bool touch, bool gamepad, float U) {
+static void pause_screen(const HudIn *in, int stage, bool zen, bool touch, float U) {
     HudBox at[5]; hud_choices(in->w, in->h, true, at); float cx = (float)in->w*.5f, y = at[0].y; char b[96], num[40];
     text("PAUSED", cx, y - U*18, U*7, .5f, .14f, U*1.6f, WHITE, 1);
-    if (zen) snprintf(b, sizeof b, "SWARM %d.  %s DESTROYED", stage, grouped(num, in->zen_total)); else snprintf(b, sizeof b, "STAGE %d.  TARGET %.0f%%", stage, in->hud[SWARM_HUD_TARGET]);
+    if (zen) snprintf(b, sizeof b, "SWARM %d.  %s KILLS", stage, grouped(num, in->zen_total)); else snprintf(b, sizeof b, "STAGE %d.  TARGET %.0f%%", stage, in->hud[SWARM_HUD_TARGET]);
     text(b, cx, y - U*7, U*2, .5f, .13f, 0, DIM, 1);
     choice(in, at[0], "RESUME", "GO ON WHERE YOU WERE.", "", "", CYAN, !touch && in->pick == 0, 1);
     choice(in, at[1], "QUIT", zen ? "TO THE TITLE. NOTHING IS LOST." : "TO THE TITLE.", "", "", AMBER, !touch && in->pick == 1, 1);
     static const char *const SWITCH[3] = { "MUSIC", "SOUND", "SCREEN SHAKE" }; for (int i = 0; i < 3; i++) toggle(at[2 + i], SWITCH[i], !(in->off & 1 << i), !touch && in->pick == 2 + i, U);
-    if (!touch) text(gamepad ? "START RESUMES" : "ESC OR P RESUMES", cx, at[2].y + at[2].h + U*3.5f, U*1.5f, .5f, .13f, 0, DIM, .95f);
 }
 
 int hud_build(HudSeg *o, const HudIn *in) {
@@ -220,25 +219,22 @@ int hud_build(HudSeg *o, const HudIn *in) {
     if (in->card) {                                                  // the picture that links to the page show
         const float sz = W*.80f/text_width(LOGO, 1), y = H*.085f, off = sz*.028f;
         text(LOGO, cx - off, y, sz, .5f, .15f, sz*.17f, MAG, .85f); text(LOGO, cx + off, y, sz, .5f, .15f, sz*.17f, CYAN, .85f); text(LOGO, cx, y, sz, .5f, .085f, 0, WHITE, 1);
-        text("ONE BLAST. TAKE THEM ALL.", cx, y + sz*1.4f, U*4.2f, .5f, .13f, U*.7f, WHITE, .95f); return n;
+        text("ONE BLAST. KILL THEM ALL.", cx, y + sz*1.4f, U*4.2f, .5f, .13f, U*.7f, WHITE, .95f); return n;
     }
-    if (in->paused) { pause_screen(in, stage, zen, touch, gamepad, U); if (in->muted) text("MUTED", U*4, H - U*5.5f, U*1.3f, 0, .13f, 0, DIM, .6f); return n; }
+    if (in->paused) { pause_screen(in, stage, zen, touch, U); if (in->muted) text("MUTED", U*4, H - U*5.5f, U*1.3f, 0, .13f, 0, DIM, .6f); return n; }
     if (phase == SWARM_PHASE_TITLE) {
         bool flat = !tall && H < 520;                                // a phone on its side: every line counts
-        float sz = fminf(H*(flat ? .17f : .19f), W*(tall ? .90f : .72f)/text_width(LOGO, 1)), y = H*(tall ? .13f : flat ? .125f : .13f), g = sinf(in->time*1.3f)*.5f + .5f, off = sz*(.022f + .012f*g);
+        float sz = fminf(H*(flat ? .17f : .19f), W*(tall ? .90f : .72f)/text_width(LOGO, 1)), y = H*(tall ? .11f : .10f), g = sinf(in->time*1.3f)*.5f + .5f, off = sz*(.022f + .012f*g);
         text(LOGO, cx - off, y, sz*1.0f, .5f, .15f, sz*.17f, MAG, .85f); text(LOGO, cx + off, y, sz, .5f, .15f, sz*.17f, CYAN, .85f); text(LOGO, cx, y, sz, .5f, .085f, 0, WHITE, 1);
-        text("ONE BLAST. TAKE THEM ALL.", cx, y + sz*1.45f, U*2.5f, .5f, .13f, U*.7f, WHITE, .95f);
+        text("ONE BLAST. KILL THEM ALL.", cx, y + sz*1.45f, U*2.5f, .5f, .13f, U*.7f, WHITE, .95f);
         HudBox at[5]; hud_choices(in->w, in->h, false, at); float top = y + sz*1.45f + U*6, room = at[0].y - U*(touch ? 5 : 3) - top;
         float gh = fminf(room, tall && touch ? W*.95f : H*.34f); guide_draw(in->device, cx, top + (room - gh)*.5f, W*.94f, gh, tall, in->time);
-        if (in->is_daily) snprintf(b, sizeof b, "DAILY SWARM #%d", in->daily); else snprintf(b, sizeof b, "SEED %d", in->seed);
-        text(b, cx, y - U*(flat ? 6 : 7), U*2.1f, .5f, .14f, U*.8f, AMBER, .95f);
-        char score[48] = "", more[64] = "";
-        if (in->best_average > 0) { snprintf(score, sizeof score, "8/8  %.1f%%", in->best_average); snprintf(more, sizeof more, "BEST AVERAGE"); }
-        else if (in->best_stage > 0) { snprintf(score, sizeof score, "STAGE %d  %.1f%%", in->best_stage, in->best_pct); snprintf(more, sizeof more, "FURTHEST"); }
-        choice(in, at[0], "STAGES", "8 STAGES. HOW GOOD ARE YOU?", score, more, AMBER, !touch && in->choice == 0, pulse);
-        score[0] = more[0] = 0; if (in->zen_total > 0) { grouped(score, in->zen_total); snprintf(more, sizeof more, "DESTROYED.  BEST BLAST %s", grouped(num, in->zen_best)); }
-        choice(in, at[1], "ZEN", "ENDLESS. NOBODY LOSES.", score, more, CYAN, !touch && in->choice == 1, pulse);
-        if (!touch) text(gamepad ? "STICK TO CHOOSE.  A TO START." : "CLICK ONE, OR ARROWS AND SPACE", cx, H - U*5.4f, U*1.5f, .5f, .13f, 0, DIM, .95f);
+        char score[48] = ""; const char *more = "";
+        if (in->best_average > 0) { snprintf(score, sizeof score, "AVERAGE: %.1f%%", in->best_average); more = "HIGHSCORE"; }
+        else if (in->best_stage > 0) { snprintf(score, sizeof score, "STAGE %d: %.1f%%", in->best_stage, in->best_pct); more = "HIGHSCORE"; }
+        choice(in, at[0], "CHALLENGE", "8 STAGES. HOW GOOD ARE YOU?", score, more, AMBER, !touch && in->choice == 0, pulse);
+        score[0] = 0; more = ""; if (in->zen_total > 0) { grouped(score, in->zen_total); more = "TOTAL KILLS"; }
+        choice(in, at[1], "ZEN", "ENDLESS BLASTING.", score, more, CYAN, !touch && in->choice == 1, pulse);
     } else if (in->in_intro) {
         S.since = 0; S.introduced = true; if (zen) intro_zen(in, stage, tall, U); else intro(in, stage, target, tall, U);
     } else if (phase == SWARM_PHASE_HERD) {
@@ -248,7 +244,7 @@ int hud_build(HudSeg *o, const HudIn *in) {
         snprintf(b, sizeof b, left < 10 ? "%.1f" : "%.0f", left < 10 ? left : ceilf(left));
         const float ml = in->safe_left + U*11, mt = m + in->safe_top; const Col late = zen ? AMBER : RED;   // right of the pause button; Zen has no red
         if (zen) {                                                   // the total has the middle, the clock steps aside
-            number(grouped(num, S.total), cx, mt - m*.2f, U*5.4f, W - U*46, .135f, U*1.3f, mixc(WHITE, accent(), .25f), a); text("DESTROYED", cx, mt + U*6.4f, U*1.4f, .5f, .13f, 0, DIM, a);
+            number(grouped(num, S.total), cx, mt - m*.2f, U*5.4f, W - U*46, .135f, U*1.3f, mixc(WHITE, accent(), .25f), a); text("TOTAL KILLS", cx, mt + U*6.4f, U*1.4f, .5f, .13f, 0, DIM, a);
             text("TIME", W - m, mt, sz*.8f, 1, .13f, 0, DIM, a); text(b, W - m, mt + sz*1.35f, sz*1.7f*(1 + .2f*beat*urgent), 1, .14f, U*.6f, mixc(WHITE, late, urgent), a);
         } else {
             text(b, cx, mt - m*.2f, U*(5.4f + 1.2f*beat*urgent), .5f, .135f, U*1.3f, mixc(WHITE, late, urgent), a);
@@ -274,7 +270,7 @@ int hud_build(HudSeg *o, const HudIn *in) {
         snprintf(b, sizeof b, "%.1f%% OF SWARM %d", pct, stage); text(b, cx, y, U*2.0f, .5f, .13f, 0, WHITE, a*.9f);
         if (in->new_best) text("NEW BEST BLAST", cx, y + U*4.6f, U*2.7f, .5f, .14f, U*1.1f, AMBER, a*(.6f + .4f*pulse));
         else { char t[56] = "BEST BLAST "; grouped(t + 11, in->zen_best); text(t, cx, y + U*4.8f, U*1.7f, .5f, .13f, 0, DIM, a*.9f); }
-        number(grouped(num, floor(S.total + .5)), cx, y + U*11.5f, U*6, W*.8f, .135f, U*1.2f, mixc(WHITE, accent(), .45f), a); text("DESTROYED IN ALL", cx, y + U*19.4f, U*1.5f, .5f, .13f, 0, DIM, a);
+        number(grouped(num, floor(S.total + .5)), cx, y + U*11.5f, U*6, W*.8f, .135f, U*1.2f, mixc(WHITE, accent(), .45f), a); text("TOTAL KILLS", cx, y + U*19.4f, U*1.5f, .5f, .13f, 0, DIM, a);
         snprintf(b, sizeof b, "NEXT SWARM IN %.0f", fmaxf(ceilf(h[SWARM_HUD_NEXT_IN]), 1)); text(b, cx, H - U*(tall ? 26 : 17), U*2.1f, .5f, .14f, U*.8f, accent(), clamp01((S.since - .4f)*4)*.9f);
     } else {
         bool ok = phase != SWARM_PHASE_FAILED;

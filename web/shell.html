@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Kovageddon: one blast, take them all</title>
+<title>Kovageddon: one blast, kill them all</title>
 <meta name="description" content="Herd thousands of them into one tight pack, then set it off. Eight stages a day to master, or endless swarms to unwind with.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Kovageddon: one blast, take them all">
+<meta property="og:title" content="Kovageddon: one blast, kill them all">
 <meta property="og:description" content="Herd thousands of them into one tight pack, then set it off. How much of the swarm can you take with one blast?">
 <meta property="og:url" content="https://play.kovalang.org/kovageddon/">
 <meta property="og:image" content="https://play.kovalang.org/kovageddon/card.jpg">
@@ -28,8 +28,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;
 #made{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:500 12px system-ui,sans-serif;color:#a9bddb;opacity:0;text-decoration:none;transition:opacity .3s,color .2s;pointer-events:none;padding:8px;display:flex;align-items:center;gap:7px;letter-spacing:.02em}
 #made svg{width:18px;height:18px;display:block}
 #made:hover,#made:focus-visible,#made:active{color:#fff}
-#share{position:fixed;left:50%;bottom:max(5vh,calc(env(safe-area-inset-bottom) + 18px));transform:translateX(-50%);padding:11px 26px;border:1px solid #ffb84d88;border-radius:99px;background:#0a0f1ecc;color:#ffd08a;font:600 15px system-ui,sans-serif;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .3s}
+#share{position:fixed;white-space:nowrap;left:50%;bottom:max(5vh,calc(env(safe-area-inset-bottom) + 18px));transform:translateX(-50%);padding:11px 26px;border:1px solid #ffb84d88;border-radius:99px;background:#0a0f1ecc;color:#ffd08a;font:600 15px system-ui,sans-serif;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .3s}
 #share:hover{background:#1c1a22}
+#share:active{transform:translateX(-50%) scale(.96)}
+#share.said{opacity:1;border-color:#59ebff;color:#c8f6ff}
 @media (max-height:480px){#share{bottom:max(6px,env(safe-area-inset-bottom));padding:8px 24px;font-size:14px}}
 .on{opacity:1!important;pointer-events:auto!important}
 </style>
@@ -37,7 +39,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;
 <body>
 <canvas id="canvas" tabindex="0" aria-label="Kovageddon, a game"></canvas>
 <div id="load" role="status"><div id="bar"><i></i></div><span id="msg">Waking the swarm</span></div>
-<button id="share" type="button">Share</button>
+<button id="share" type="button" aria-live="polite">Share result</button>
 <a id="made" href="https://kovalang.org" target="_blank" rel="noopener"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M14 11H24V20L14 30V11ZM14 34L24 44V53H14V34ZM38 11H52L33.5 29.5L26.5 22.5L38 11ZM26.5 41.5L33.5 34.5L52 53H38L26.5 41.5Z"/><path fill="#E8452C" d="M17 32L24 25L31 32L24 39L17 32Z"/></svg>Built with Kova</a>
 <script>
 var $ = function (id) { return document.getElementById(id); };
@@ -55,31 +57,45 @@ var Module = {
 };
 window.swarmReady = function () { $('load').classList.add('done'); $('canvas').focus(); };
 (function () {
-  var shot = null, now = { phase: 0, stage: 1, percent: 0, daily: 0, zen: 0, average: 0, total: 0, best: 0 }, share = $('share');
+  var shot = null, now = { phase: 0, stage: 1, percent: 0, daily: 0, zen: 0, average: 0, total: 0, best: 0 }, share = $('share'), LABEL = share.textContent, said = 0;
   window.swarmPhase = function (phase, stage, percent, daily, zen, average, total, best) {
     now = { phase: phase, stage: stage, percent: percent, daily: daily, zen: zen, average: average, total: total, best: best }; shot = null;
     badge();
     var result = phase === 2 || phase === 4 || phase === 5;
-    share.classList.remove('on'); share.textContent = 'Share';
-    if (result) setTimeout(function () { if (now.phase === phase) share.classList.add('on'); }, 500);
+    share.classList.remove('on'); if (said) say(share.textContent, 1000);   // the next swarm came at once: the answer is still read
+    if (result) setTimeout(function () { if (now.phase !== phase) return; share.classList.add('on'); if (!said) share.textContent = LABEL; }, 500);
   };
+  function say(what, ms) {
+    share.textContent = what; share.classList.add('said'); clearTimeout(said);
+    said = setTimeout(function () { said = 0; share.classList.remove('said'); if (share.classList.contains('on')) share.textContent = LABEL; }, ms);
+  }
   var paused = false; function badge() { $('made').classList.toggle('on', now.phase === 0 || paused); }
   window.swarmPaused = function (on) { paused = !!on; badge(); };
   window.swarmCapture = function (canvas) { canvas.toBlob(function (b) { shot = b; }, 'image/png'); };
   function whole(n) { return Math.round(n).toLocaleString('en-US'); }
   function text() {
-    if (now.zen) return 'Kovageddon Zen: ' + whole(now.total) + ' destroyed, best blast ' + whole(now.best);
-    var name = 'Kovageddon' + (now.daily ? ' #' + now.daily : '') + ': ';
-    return name + (now.average > 0 ? '8/8, ' + now.average.toFixed(1) + '% average' : 'stage ' + now.stage + ', ' + now.percent.toFixed(1) + '% with one blast');
+    if (now.zen) return 'Kovageddon Zen: ' + whole(now.total) + ' kills, best blast ' + whole(now.best);
+    return 'Kovageddon: ' + (now.average > 0 ? '8/8, ' + now.average.toFixed(1) + '% average' : 'stage ' + now.stage + ', ' + now.percent.toFixed(1) + '% with one blast');
   }
   window.swarmShareText = text;
-  function copy() { return navigator.clipboard.writeText(text() + ' ' + url()).then(function () { share.textContent = 'Copied'; }, function () { share.textContent = 'Could not copy'; }); }
+  function copied(ok) { say(ok ? 'Copied! Paste it anywhere' : 'Could not copy', 2500); }
+  function copy() {
+    var what = text() + ' ' + url();
+    if (navigator.clipboard) navigator.clipboard.writeText(what).then(function () { copied(true); }, function () { copied(copyOld(what)); }); else copied(copyOld(what));
+  }
+  // A page on plain http has no navigator.clipboard.
+  function copyOld(what) {
+    var t = document.createElement('textarea'), ok = false; t.value = what; t.readOnly = true; t.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px;-webkit-user-select:text;user-select:text';
+    document.body.appendChild(t); t.focus(); t.setSelectionRange(0, what.length); try { ok = document.execCommand('copy'); } catch (e) {}
+    t.remove(); $('canvas').focus(); return ok;
+  }
   function url() { return location.origin + location.pathname + (now.daily || now.zen ? '' : location.search); }
   share.addEventListener('click', function () {
+    $('canvas').focus();
+    if (!navigator.share || !matchMedia('(pointer: coarse)').matches) return copy();   // a computer's share sheet, where there is one, leads nowhere
     var data = { text: text(), url: url() }, file = shot && new File([shot], 'kovageddon.png', { type: 'image/png' });
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) data.files = [file];
-    if (navigator.share) navigator.share(data).catch(function (e) { if (e.name !== 'AbortError') copy(); }); else copy();
-    $('canvas').focus();
+    navigator.share(data).catch(function (e) { if (e.name !== 'AbortError') copy(); });
   });
 })();
 </script>

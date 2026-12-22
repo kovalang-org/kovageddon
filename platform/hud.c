@@ -216,10 +216,16 @@ int hud_build(HudSeg *o, const HudIn *in) {
     float in_a = ease(S.since*3.5f), pulse = .72f + .28f*sinf(in->time*4.2f);
     const bool touch = in->device == DEVICE_TOUCH, gamepad = in->device == DEVICE_PAD; const char *go = touch ? "TAP" : gamepad ? "PRESS A" : "SPACE OR CLICK";
 
+    static const char *const LOGO = "KOVAGEDDON";
+    if (in->card) {                                                  // the picture that links to the page show
+        const float sz = W*.80f/text_width(LOGO, 1), y = H*.085f, off = sz*.028f;
+        text(LOGO, cx - off, y, sz, .5f, .15f, sz*.17f, MAG, .85f); text(LOGO, cx + off, y, sz, .5f, .15f, sz*.17f, CYAN, .85f); text(LOGO, cx, y, sz, .5f, .085f, 0, WHITE, 1);
+        text("ONE BLAST. TAKE THEM ALL.", cx, y + sz*1.4f, U*4.2f, .5f, .13f, U*.7f, WHITE, .95f); return n;
+    }
     if (in->paused) { pause_screen(in, stage, zen, touch, gamepad, U); if (in->muted) text("MUTED", U*4, H - U*5.5f, U*1.3f, 0, .13f, 0, DIM, .6f); return n; }
     if (phase == SWARM_PHASE_TITLE) {
         bool flat = !tall && H < 520;                                // a phone on its side: every line counts
-        static const char *const LOGO = "KOVAGEDDON"; float sz = fminf(H*(flat ? .17f : .19f), W*(tall ? .90f : .72f)/text_width(LOGO, 1)), y = H*(tall ? .13f : flat ? .125f : .13f), g = sinf(in->time*1.3f)*.5f + .5f, off = sz*(.022f + .012f*g);
+        float sz = fminf(H*(flat ? .17f : .19f), W*(tall ? .90f : .72f)/text_width(LOGO, 1)), y = H*(tall ? .13f : flat ? .125f : .13f), g = sinf(in->time*1.3f)*.5f + .5f, off = sz*(.022f + .012f*g);
         text(LOGO, cx - off, y, sz*1.0f, .5f, .15f, sz*.17f, MAG, .85f); text(LOGO, cx + off, y, sz, .5f, .15f, sz*.17f, CYAN, .85f); text(LOGO, cx, y, sz, .5f, .085f, 0, WHITE, 1);
         text("ONE BLAST. TAKE THEM ALL.", cx, y + sz*1.45f, U*2.5f, .5f, .13f, U*.7f, WHITE, .95f);
         HudBox at[5]; hud_choices(in->w, in->h, false, at); float top = y + sz*1.45f + U*6, room = at[0].y - U*(touch ? 5 : 3) - top;

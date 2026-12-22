@@ -6,12 +6,12 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-# The Kova checkout with the wasm32 printer and `tools/wasm/runtime.c`, and its built compiler.
-KOVA_ROOT = Path(os.environ.get('KOVA_WASM_ROOT', '/var/tmp/kova-wasm'))
-COMPILER = Path(os.environ.get('KOVA_WASM_COMPILER', '/var/tmp/kova-wasm-build/bin/kova'))
-# The unmodified install that built it: the native compiler, and the runtime pins of both.
-INSTALL = Path(os.environ.get('KOVA_WASM_INSTALL', '/var/tmp/kova-wasm-install'))
-NATIVE_COMPILER = INSTALL / 'rebuild/bin/kova'
+# Desktop builds use an ordinary Kova install.
+NATIVE_COMPILER = os.environ.get('KOVA', 'kova')
+# Web builds use the experimental branch: its checkout, for `tools/wasm/runtime.c`, and an install built from it. See setup.sh.
+KOVA_ROOT = Path(os.environ.get('KOVA_WASM_ROOT', REPO / '.deps/kova'))
+INSTALL = Path(os.environ.get('KOVA_WASM_INSTALL', REPO / '.deps/kova-install'))
+COMPILER = Path(os.environ.get('KOVA_WASM_COMPILER', INSTALL / 'rebuild/bin/kova'))
 EMSDK = Path(os.environ.get('EMSDK', REPO / '.deps/emsdk'))
 LLVM = EMSDK / 'upstream/bin'
 EMCC = EMSDK / 'upstream/emscripten/emcc'
@@ -28,9 +28,16 @@ def arguments(about):
     return a.package.resolve(), a.out.resolve(), a.release
 
 
-def environment(**extra):
-    """The caller's environment with the install's own runtime pins, and no stray Kova ones."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(('KOVA_SELFHOST_', 'KOVA_INTERNAL_'))}
+def environment():
+    """The caller's environment without stray Kova settings."""
+    return {k: v for k, v in os.environ.items() if not k.startswith(('KOVA_SELFHOST_', 'KOVA_INTERNAL_'))}
+
+
+def branch_environment(**extra):
+    """The same with the branch install's own runtime pins."""
+    env = environment()
+    if not (INSTALL / 'env.sh').is_file():
+        sys.exit(f'no Kova at {INSTALL}: run tools/setup.sh web first')
     for line in (INSTALL / 'env.sh').read_text().splitlines():
         name, equals, value = line.removeprefix('export ').partition('=')
         if equals and name.startswith('KOVA_SELFHOST_'):

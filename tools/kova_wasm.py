@@ -49,7 +49,7 @@ def main():
     try:
         # 1. Core as LLVM text, with 8-byte pointer slots and the exports' C names.
         text = work / 'core.ll'
-        env = kova.environment(KOVA_INTERNAL_LLVM_TARGET='wasm32', KOVA_INTERNAL_LLVM_IR=str(text))
+        env = kova.branch_environment(KOVA_INTERNAL_LLVM_TARGET='wasm32', KOVA_INTERNAL_LLVM_IR=str(text))
         kova.run([kova.COMPILER, '--internal-llvm', *(['--release'] if release else []),
                   f'--out-dir={work}', package], env=env)
         if not text.exists():

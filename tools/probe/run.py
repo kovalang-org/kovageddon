@@ -23,7 +23,7 @@ def result(command):
 def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))  # the panics are expected
     node = next(iter(sorted((kova.EMSDK / 'node').glob('*/bin/node'))), None) or shutil.which('node')
-    work = Path(tempfile.mkdtemp(prefix='swarm.', dir='/var/tmp'))
+    work = Path(tempfile.mkdtemp(prefix='swarm.'))
     failures, seen = 0, {}
     try:
         for mode in ('dev', 'release'):

@@ -1,10 +1,10 @@
 // Plays build/web in headless Chrome with real mouse, key, touch and gamepad events: the title's two choices, the stage intro, how it
 // is skipped, retry, Zen, the pause screen, saved scores and switches, and which device the title explains.  node platform/test/intro.mjs [DIR for screenshots]
-import { spawn } from 'node:child_process'; import { createServer } from 'node:http'; import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs'; import path from 'node:path';
+import { spawn } from 'node:child_process'; import { createServer } from 'node:http'; import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs'; import path from 'node:path'; import { tmpdir } from 'node:os';
 const root = path.resolve(import.meta.dirname, '../../build/web'), shots = process.argv[2], wait = ms => new Promise(r => setTimeout(r, ms));
 const type = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = createServer((q, r) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': type[path.extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); }).listen(0);
-const dir = mkdtempSync('/var/tmp/swarm-chrome.');
+const dir = mkdtempSync(path.join(tmpdir(), 'swarm-chrome.'));
 const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--window-size=1280,720', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let failed = 0; const check = (name, ok, seen) => { if (!ok) failed++; console.log(ok ? 'ok  ' : 'FAIL', name, seen === undefined ? '' : JSON.stringify(seen)); };
 try {

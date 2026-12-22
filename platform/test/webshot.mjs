@@ -1,10 +1,10 @@
 // Opens build/web in headless Chrome and checks it.  node platform/test/webshot.mjs "query" out.png [--gpu] [--wait MS] [--keys "Space:1000,KeyD:3000"] [--size WxH]
-import { spawn } from 'node:child_process'; import { createServer } from 'node:http'; import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs'; import path from 'node:path';
+import { spawn } from 'node:child_process'; import { createServer } from 'node:http'; import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs'; import path from 'node:path'; import { tmpdir } from 'node:os';
 const [query, out, ...rest] = process.argv.slice(2), opt = n => { const i = rest.indexOf('--' + n); return i < 0 ? null : rest[i + 1] ?? true; };
 const root = path.resolve(import.meta.dirname, '../../build/web'), [W, H] = (opt('size') || '1280x720').split('x').map(Number);
 const type = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = createServer((q, r) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': type[path.extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); }).listen(0);
-const dir = mkdtempSync('/var/tmp/swarm-chrome.');
+const dir = mkdtempSync(path.join(tmpdir(), 'swarm-chrome.'));
 const gpu = rest.includes('--gpu') ? ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run', '--mute-audio', `--window-size=${W},${H}`, ...gpu, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wait = ms => new Promise(r => setTimeout(r, ms)); let code = 0;

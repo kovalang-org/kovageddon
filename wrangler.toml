@@ -1,0 +1,4 @@
+# play.kovalang.org: tools/site.py, then `wrangler pages deploy`
+name = "kova-play"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "build/site"

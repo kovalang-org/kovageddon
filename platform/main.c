@@ -34,7 +34,7 @@ static struct {
     int quality, best_stage, view_w, view_h; float best_pct; bool new_best, fixed_quality;
     double cpu_ms, frame_ms, game_ms; int frames;
     // test hooks
-    const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized; int w, h, bench, press_n; float press[16];
+    const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized, card; int w, h, bench, press_n; float press[16];
     FILE *wavf; float peak; double pcm_done; long pcm_n; float wavbuf[8192];
     float web[24];              // written by the page's pointer handlers
     const IntroTimes *times; bool fresh;                             // fresh: a round was started outside swarm_frame, so take exactly one step
@@ -423,7 +423,7 @@ static void draw(int w, int h, float dt, bool to_image) {
     for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == 0) { v.player_x = A.inst[i*10]; v.player_y = A.inst[i*10 + 1]; v.player_on = true; break; }
     render_resize(w, h, A.quality); render_set_view(&v);
     A.view_w = w; A.view_h = h;
-    HudIn hi = { .w = w, .h = h, .time = A.time, .dt = A.paused ? 0 : dt, .hud = hd, .pick = A.pick, .off = A.off, .kept = A.kept, .daily = A.daily, .is_daily = A.is_daily, .seed = (int)A.seed, .device = A.device, .in_intro = A.intro > 0, .times = A.times, .intro = A.times->all - A.intro, .intro_foes = A.foes, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .best_average = A.best_average, .new_best = A.new_best,
+    HudIn hi = { .w = w, .h = h, .time = A.time, .dt = A.paused ? 0 : dt, .hud = hd, .pick = A.pick, .off = A.off, .kept = A.kept, .card = A.card, .daily = A.daily, .is_daily = A.is_daily, .seed = (int)A.seed, .device = A.device, .in_intro = A.intro > 0, .times = A.times, .intro = A.times->all - A.intro, .intro_foes = A.foes, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .best_average = A.best_average, .new_best = A.new_best,
         .choice = A.choice, .zen_total = A.zen_total, .zen_best = A.zen_best, .safe_left = A.web[21], .safe_top = A.web[22] };
     memcpy(hi.stick, A.web + 9, 16); hi.stick_on = A.web[13] > 0;
     A.seg_n = A.bench ? 0 : hud_build(A.segs, &hi);
@@ -454,8 +454,8 @@ static void args(int argc, char **argv) {
         else if (ARG("--at")) { i++; for (const char *p = v; *p && A.at_n < 32;) { A.at[A.at_n++] = strtof(p, (char **)&p); if (*p == ',') p++; else break; } }
         else if (ARG("--seed")) { A.seed = strtoull(v, NULL, 10); A.is_daily = false; A.seeded = true; i++; } else if (ARG("--auto")) A.auto_play = true; else if (ARG("--stage")) { A.stage = atoi(v); i++; } else if (ARG("--zen")) { A.zen = atoi(v); if (A.zen < 1) A.zen = 1; i++; } else if (ARG("--title")) A.title = true;
         else if (ARG("--size")) { if (sscanf(v, "%dx%d", &A.w, &A.h) == 2) A.sized = true; i++; } else if (ARG("--quality")) { A.quality = atoi(v); A.fixed_quality = true; i++; }
-        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true;
-        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
+        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true;
+        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
     }
 }
 

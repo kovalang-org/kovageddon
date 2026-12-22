@@ -102,9 +102,7 @@ fn compare(seeds: u32, only: u32, io: std::Io) !std::IoError {
                 all->push(r.percent)
                 cleared += u32(r.percent >= target)
             }
-            all->sort_by(fn(p: f64, q: f64) bool {
-                return p < q
-            })
+            all->sort()
             let k = usize(seeds)
             let n = f64(seeds)
             try stdout::print(
@@ -258,9 +256,7 @@ fn bench(io: std::Io) !std::IoError {
                 }
             }
         }
-        times->sort_by(fn(p: f64, q: f64) bool {
-            return p < q
-        })
+        times->sort()
         let n: usize = times.len()
         try stdout::print(
             "${stage},${n},${times.sum() / f64(n):.3},${times[n * 99 / 100]:.3},${times[n - 1]:.3},${draw / f64(n):.3},${most}\n",

@@ -21,6 +21,7 @@ typedef struct {
     int off;                            // OFF_*, what the player has switched off
     bool kept;                          // a charge from before the pause waits for its press
     double zen_total, zen_best;         // over all visits. The best takes a blast in only when its chain has ended.
+    bool card;                          // only the name, for the picture that links show
     float safe_left, safe_top;          // pixels lost to a notch
 } HudIn;
 enum { OFF_MUSIC = 1, OFF_SOUND = 2, OFF_SHAKE = 4 };

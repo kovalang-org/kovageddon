@@ -292,3 +292,37 @@ int hud_build(HudSeg *o, const HudIn *in) {
     if (in->muted) text("MUTED", U*4, H - U*5.5f, U*1.3f, 0, .13f, 0, DIM, .6f);
     return n;
 }
+
+// Convex, filled in rows a pixel apart.
+static void poly(const float *p, int k, float x, float y, float u, Col c) {
+    float lo = 1e9f, hi = -1e9f; for (int i = 0; i < k; i++) { lo = fminf(lo, p[i*2 + 1]*u); hi = fmaxf(hi, p[i*2 + 1]*u); }
+    for (float at = lo + .5f; at <= hi - .4f; at += 1) {
+        float l = 1e9f, r = -1e9f;
+        for (int i = 0; i < k; i++) { const float *a = p + i*2, *b = p + (i + 1)%k*2; float ay = a[1]*u, by = b[1]*u; if ((ay <= at) == (by <= at)) continue; float q = (a[0] + (b[0] - a[0])*(at - ay)/(by - ay))*u; l = fminf(l, q); r = fmaxf(r, q); }
+        if (r - l > .8f) seg(x + l + .7f, y + at, x + r - .7f, y + at, .8f, 0, 0, c, 1);
+    }
+}
+static void kova_icon(float x, float y, float size) {                // the paths of #made in web/shell.html
+    static const float K[4][8] = { {14,11,24,11,24,20,14,30}, {14,34,24,44,24,53,14,53}, {38,11,52,11,33.5f,29.5f,26.5f,22.5f}, {26.5f,41.5f,33.5f,34.5f,52,53,38,53} }, D[8] = { 17,32,24,25,31,32,24,39 };
+    const float u = size/42; for (int i = 0; i < 4; i++) poly(K[i], 4, x - 14*u, y - 11*u, u, WHITE);
+    poly(D, 4, x - 14*u, y - 11*u, u, (Col){ .91f,.27f,.17f });
+}
+// The blast has the right side, the words the left: the score, whose it is, and where to beat it.
+int hud_picture(HudSeg *o, int w, int h, const float *hd, double zen_total) {
+    out = o; n = 0; const float W = (float)w, H = (float)h, U = H/100, m = U*8; const bool zen = hd[SWARM_HUD_MODE] == SWARM_MODE_ZEN, ok = hd[SWARM_HUD_PHASE] != SWARM_PHASE_FAILED;
+    char b[64], c[64], num[40]; const float pct = hd[SWARM_HUD_PERCENT]; const char *unit = zen ? "KILLS" : "%";
+    if (zen) grouped(b, hd[SWARM_HUD_CHAIN]); else if (pct >= 99.95f) strcpy(b, "100"); else snprintf(b, sizeof b, "%.1f", pct);
+    if (zen) snprintf(c, sizeof c, "ZEN:  %s TOTAL KILLS", grouped(num, zen_total)); else if (hd[SWARM_HUD_AVERAGE] > 0) snprintf(c, sizeof c, "8/8  AVERAGE %.1f%%", hd[SWARM_HUD_AVERAGE]); else snprintf(c, sizeof c, "STAGE %d%s", (int)hd[SWARM_HUD_WAVE], ok ? " CLEARED" : "");
+    const Col hot = zen ? mixc(WHITE, accent(), .25f) : ok ? mixc(AMBER, WHITE, .3f) : mixc(WHITE, CYAN, .25f), line = zen ? accent() : ok ? AMBER : WHITE;
+    float size = U*30, ls = U*8.5f, ts = U*7; const float us = zen ? .34f : .46f, gap = zen ? .24f : .22f, off = ls*.028f, small = U*3.7f;
+    float all = text_width(b, size) + size*gap + text_width(unit, size*us), room = W*.56f; if (all > room) { size *= room/all; all = room; }
+    const float x = m + size*.07f, y = H*.52f - size*.5f, ly = m*.95f, ty = y + size + U*(zen ? 8 : 6.5f), by = H - m*.8f - small; if (text_width(c, ts) > room) ts *= room/text_width(c, ts);
+    // dark behind them, softly
+    seg(x + size*.2f, y + size*.5f, x + all - size*.4f, y + size*.5f, size*.3f, size*.42f, 1, BLACK, .9f); seg(m, ty + ts*.5f, m + text_width(c, ts), ty + ts*.5f, ts*.5f, U*7, 1, BLACK, .9f);
+    seg(m, ly + ls*.5f, m + text_width("KOVAGEDDON", ls), ly + ls*.5f, ls*.5f, U*7, 1, BLACK, .9f); seg(0, H, W, H, U*9, U*7, 1, BLACK, 1);
+    text("KOVAGEDDON", m - off, ly, ls, 0, .15f, ls*.17f, MAG, .85f); text("KOVAGEDDON", m + off, ly, ls, 0, .15f, ls*.17f, CYAN, .85f); text("KOVAGEDDON", m, ly, ls, 0, .085f, 0, WHITE, 1);
+    text(b, x, y, size, 0, .14f, size*.12f, hot, 1); text(unit, x + text_width(b, size) + size*gap, zen ? y + size*(1 - us) : y, size*us, 0, .15f, size*.07f, hot, 1);
+    text(c, m, ty, ts, 0, .14f, ts*.2f, line, 1);
+    text("GAMES.KOVALANG.ORG/KOVAGEDDON", m, by, small, 0, .145f, 0, WHITE, 1); text("BUILT WITH KOVA", W - m, by, small, 1, .145f, 0, WHITE, 1);
+    const float icon = small*1.7f; kova_icon(W - m - text_width("BUILT WITH KOVA", small) - icon*1.35f, by + small*.5f - icon*.5f, icon); return n;
+}

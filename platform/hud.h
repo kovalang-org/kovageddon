@@ -31,6 +31,7 @@ int hud_choice_step(int w, int h, bool paused, int at, int dx, int dy);         
 HudBox hud_corner(int w, int h, float safe_left, float safe_top);                     // the pause button
 bool hud_corner_shown(int phase, bool zen, bool in_intro, bool paused);
 int hud_build(HudSeg *out, const HudIn *in);
+int hud_picture(HudSeg *out, int w, int h, const float *hud, double zen_total);       // the words on the picture for sharing
 float hud_percent_shown(void);
 bool hud_target_passed(void);           // true for the one frame in which the count passes the target, or in Zen the best blast
 #endif

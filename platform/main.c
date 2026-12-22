@@ -7,6 +7,7 @@
 #include "audio.h"
 #include "fx.h"
 #include "world.h"
+#include "picture.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,7 +36,7 @@ static struct {
     double cpu_ms, frame_ms, game_ms; int frames;
     double fps, fps_t, fps_worst, blast_ms, blast_fps, blast_worst; bool fps_on;     // the counter
     // test hooks
-    const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized, card, perf; float look[4]; int w, h, bench, press_n; float press[16];
+    const char *shot, *frames_dir, *wav, *result; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized, card, perf; float look[4]; int w, h, bench, press_n; float press[16];
     FILE *wavf; float peak; double pcm_done; long pcm_n; float wavbuf[8192];
     float web[24];              // written by the page's pointer handlers
     const IntroTimes *times; bool fresh;                             // fresh: a round was started outside swarm_frame, so take exactly one step
@@ -405,6 +406,21 @@ static void update(float dt, float px, float py) {
     audio_state(phase == SWARM_PHASE_TITLE ? 0 : A.intro > 0 ? 2 : phase == SWARM_PHASE_HERD ? 1 : phase == SWARM_PHASE_CHAIN ? 2 : 3, phase == SWARM_PHASE_HERD ? tension : 0, h[SWARM_HUD_CHARGE], clampf(1 - slow, 0, 1));
 }
 
+#ifdef __EMSCRIPTEN__
+EM_JS(void, web_picture, (const unsigned char *px, int w, int h), { if (window.swarmPicture) window.swarmPicture(HEAPU8.slice(px, px + w*h*4), w, h); });
+#endif
+static void picture(const View *v, float dt) {
+    unsigned char *px = picture_step(A.hud, A.zen_total, A.draw, A.draw_n, v, dt); if (!px) return;
+#ifdef __EMSCRIPTEN__
+    web_picture(px, PICTURE_W, PICTURE_H);
+#else
+    if (A.result && A.time >= (A.at_n ? A.at[0] : 0)) {
+        ExportImage((Image){ px, PICTURE_W, PICTURE_H, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }, A.result);
+        printf("%s  t=%.2f phase %d stage %d percent %.1f chain %.0f palette %d kept %d times\n", A.result, A.time, (int)A.hud[0], (int)A.hud[9], A.hud[21], A.hud[3], (int)A.hud[27], picture_keeps); A.result = NULL;
+    }
+#endif
+    free(px);
+}
 static void draw(int w, int h, float dt, bool to_image) {
     const float *hd = A.hud; int phase = (int)hd[SWARM_HUD_PHASE]; bool res = phase == SWARM_PHASE_FAILED || phase == SWARM_PHASE_CLEARED || phase == SWARM_PHASE_FINISHED;
     View v = {0}; float zoom = hd[SWARM_HUD_CAM_ZOOM]; const float jolt = A.off & OFF_SHAKE ? 0 : 1; if (A.bench) zoom = .42f;
@@ -424,6 +440,7 @@ static void draw(int w, int h, float dt, bool to_image) {
     v.shake = A.hold > 0 ? 0 : jolt*clampf(hd[SWARM_HUD_SHAKE] + .5f*fx.punch, 0, 1); v.time = A.time; v.dt = A.hold > 0 || A.paused ? 0 : dt*clampf(hd[SWARM_HUD_TIME_SCALE], .05f, 1);
     v.flash = A.flash; v.ca = .004f*A.flash + .006f*fx.punch + .02f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.22f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER]*(is_zen() ? .5f : 1) : 0;
     for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == 0) { v.player_x = A.inst[i*10]; v.player_y = A.inst[i*10 + 1]; v.player_on = true; break; }
+    if (!A.bench) picture(&v, dt);
     render_resize(w, h, A.quality); render_set_view(&v);
     A.view_w = w; A.view_h = h;
     HudIn hi = { .w = w, .h = h, .time = A.time, .dt = A.paused ? 0 : dt, .hud = hd, .pick = A.pick, .off = A.off, .kept = A.kept, .card = A.card, .device = A.device, .in_intro = A.intro > 0, .times = A.times, .intro = A.times->all - A.intro, .intro_foes = A.foes, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .best_average = A.best_average, .new_best = A.new_best,
@@ -463,12 +480,12 @@ static void args(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
         #define ARG(s) (!strcmp(a, s))
-        if (ARG("--shot")) { A.shot = v; i++; A.offline = true; } else if (ARG("--frames")) { A.frames_dir = v; i++; A.offline = true; } else if (ARG("--wav")) { A.wav = v; i++; A.offline = true; }
+        if (ARG("--shot")) { A.shot = v; i++; A.offline = true; } else if (ARG("--frames")) { A.frames_dir = v; i++; A.offline = true; } else if (ARG("--result")) { A.result = v; i++; A.offline = true; } else if (ARG("--wav")) { A.wav = v; i++; A.offline = true; }
         else if (ARG("--at")) { i++; for (const char *p = v; *p && A.at_n < 32;) { A.at[A.at_n++] = strtof(p, (char **)&p); if (*p == ',') p++; else break; } }
         else if (ARG("--seed")) { A.seed = strtoull(v, NULL, 10); A.is_daily = false; A.seeded = true; i++; } else if (ARG("--auto")) A.auto_play = true; else if (ARG("--stage")) { A.stage = atoi(v); i++; } else if (ARG("--zen")) { A.zen = atoi(v); if (A.zen < 1) A.zen = 1; i++; } else if (ARG("--title")) A.title = true;
         else if (ARG("--size")) { if (sscanf(v, "%dx%d", &A.w, &A.h) == 2) A.sized = true; i++; } else if (ARG("--quality")) { A.quality = atoi(v); A.fixed_quality = true; i++; }
         else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true; else if (ARG("--look")) { sscanf(v, "%f,%f,%f,%f", &A.look[0], &A.look[1], &A.look[2], &A.look[3]); i++; } else if (ARG("--fps")) A.fps_on = true; else if (ARG("--perf")) A.perf = A.offline = true;
-        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--look ZOOM,X,Y,PITCH] [--fps] [--perf]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
+        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--look ZOOM,X,Y,PITCH] [--fps] [--perf]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n      [--result FILE [--at SECONDS]]   the picture SHARE RESULT makes, of the first result (after SECONDS)\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
     }
 }
 
@@ -502,6 +519,10 @@ static void perf(int frame, double cpu) {
     rows[n][PASSES] = all[n] = sum; rows[n++][PASSES + 1] = cpu;
 }
 static void run_offline(void) {
+    if (A.result) {                                                  // as fast as it goes: only the blast and what follows is drawn
+        for (int i = 0; A.result && i < 3600*30; i++) { update(1/60.0f, 1, 1); if (A.hud[SWARM_HUD_PHASE] > SWARM_PHASE_HERD || i%60 == 0) draw(A.w, A.h, 1/60.0f, true); }
+        return;
+    }
     float end = A.at_n ? A.at[A.at_n - 1] : 10; int total = (int)lroundf(end*60);
     if (A.frames_dir) mkdir(A.frames_dir, 0755);
     if (A.wav) { A.wavf = fopen(A.wav, "wb"); if (A.wavf) write_wav_header(); }
@@ -571,9 +592,8 @@ EM_JS(void, web_stats, (double fps, double ms, double cpu, double game, int n, c
         mode: x[m] ? 'zen' : 'stages', kills: x[m+1], zenTotal: x[m+2], zenBest: x[m+3], palette: x[m+4], style: x[m+5], average: x[m+6], nextIn: x[m+7], choice: x[m+8], swarm: x[m+9], health: x[m+10], paused: !!x[m+11], pick: x[m+12], off: ['music', 'sound', 'shake'].filter((_, i) => x[m+13] >> i & 1) };
 });
 EM_JS(void, web_phase, (int phase, int stage, double pct, int daily, int zen, double average, double total, double best), { if (window.swarmPhase) window.swarmPhase(phase, stage, pct, daily, zen, average, total, best); });
-EM_JS(void, web_capture, (void), { if (window.swarmCapture) window.swarmCapture(Module.canvas); });
 static void web_frame(void) {
-    static double last, start, done; static bool frozen, captured; static int shown = -1; double t = emscripten_get_now(); int w, h;
+    static double last, start, done; static bool frozen; static int shown = -1; double t = emscripten_get_now(); int w, h;
     if (last == 0) { last = start = t; EM_ASM({ if (window.swarmReady) window.swarmReady(); }); }
     double ms = t - last; last = t; web_size(&w, &h, A.sized ? A.w : 0, A.sized ? A.h : 0);
     if (frozen) return;                                              // a test asked for one exact moment
@@ -584,10 +604,9 @@ static void web_frame(void) {
     }
     if (A.bench) { unsigned char px[4]; glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px); }   // waits for the GPU
     double cpu = emscripten_get_now() - t; A.cpu_ms += (cpu - A.cpu_ms)*.05; A.frame_ms += (ms - A.frame_ms)*.05; A.frames++; done = t - start; (void)done;
-    int phase = (int)A.hud[SWARM_HUD_PHASE]; bool res = phase == SWARM_PHASE_FAILED || phase == SWARM_PHASE_CLEARED || phase == SWARM_PHASE_FINISHED;
+    int phase = (int)A.hud[SWARM_HUD_PHASE];
     HudBox b = hud_corner(w, h, A.web[21], A.web[22]); bool way = hud_corner_shown(phase, is_zen(), A.intro > 0, A.paused); A.web[17] = b.x + b.w*.5f; A.web[18] = b.y + b.h*.5f; A.web[19] = way ? b.w*.66f : 0;   // a finger needs more room than an arrow
-    if (phase != shown) { shown = phase; captured = false; web_phase(phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], A.is_daily ? A.daily : 0, is_zen(), A.hud[SWARM_HUD_AVERAGE], A.zen_total, A.zen_best); }
-    if (res && !captured && A.phase_t > .6f) { captured = true; web_capture(); }
+    if (phase != shown) { shown = phase; web_phase(phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], A.is_daily ? A.daily : 0, is_zen(), A.hud[SWARM_HUD_AVERAGE], A.zen_total, A.zen_best); }
     if (A.frames%5 == 0 || frozen) { double more[14] = { is_zen(), A.hud[SWARM_HUD_ZEN_KILLS], A.zen_total, A.zen_best, A.hud[SWARM_HUD_PALETTE], A.hud[SWARM_HUD_STYLE], A.hud[SWARM_HUD_AVERAGE], A.hud[SWARM_HUD_NEXT_IN], A.choice, A.hud[SWARM_HUD_SWARM], A.hud[SWARM_HUD_HEALTH], A.paused, A.pick, A.off }; char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.game_ms, A.draw_n, hs, render_describe(), A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality, A.ship_x, A.ship_y, A.intro, A.hud[SWARM_HUD_TIME_LEFT], A.hud[SWARM_HUD_CHARGE], A.hud[SWARM_HUD_DASH], A.device, more); }
     if (!stepped) { adapt(ms); PollInputEvents(); }
 }

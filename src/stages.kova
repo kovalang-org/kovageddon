@@ -1,8 +1,8 @@
 import std::math
 
 const STAGES: u32 = 8
-// How much of the circle stage 7's ring covers, in radians; the rest is the way out, about 95 degrees.
-const RING_SPAN: f32 = 4.62
+// How much of the circle stage 7's ring covers, in radians; the rest is the way out, about 73 degrees.
+const RING_SPAN: f32 = 5.0
 
 struct Stage {
     arena: f32,
@@ -18,7 +18,7 @@ const STAGE: [8]Stage = [
     Stage{ arena: 62.0, seconds: 40.0, target: 0.65 },
     Stage{ arena: 72.0, seconds: 40.0, target: 0.7 },
     Stage{ arena: 76.0, seconds: 45.0, target: 0.7 },
-    Stage{ arena: 84.0, seconds: 45.0, target: 0.7 },
+    Stage{ arena: 84.0, seconds: 45.0, target: 0.75 },
     Stage{ arena: 108.0, seconds: 55.0, target: 0.7 },
 ]
 

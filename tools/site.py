@@ -16,7 +16,8 @@ def main():
     game.mkdir(parents=True)
     for name in ('index.html', 'index.js', 'index.wasm'):
         shutil.copy(ROOT / 'build/web' / name, game)
-    shutil.copy(ROOT / 'web/card.jpg', game)
+    for name in ('card.jpg', 'icon.png'):
+        shutil.copy(ROOT / 'web' / name, game)
     (site / '_redirects').write_text('/ /kovageddon/ 302\n')
     print(site)
 

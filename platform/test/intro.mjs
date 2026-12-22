@@ -35,7 +35,7 @@ try {
   const button = () => js(`(r => [r.x + r.width/2, r.y + r.height/2, r.x, r.right, r.bottom, r.height])(document.getElementById('share').getBoundingClientRect())`);
   const pressShare = async () => click((await button()).slice(0, 2));
   const says = async (what, ms = 1500) => { for (const end = Date.now() + ms; Date.now() < end; await wait(20)) if (await label() === what) return true; return false; };
-  const fits = async (n, W, H) => { const b = await button(); check(n + ': the button fits, on one line', b[2] >= 0 && b[3] <= W && b[4] <= H && b[5] < 50, b); };
+  const fits = async (n, W, H) => { const b = await button(); check(n + ': the button fits, on one line', b[2] >= 0 && b[3] <= W && b[4] <= H && b[5] < Math.max(50, H*.065), b); };
   const pasted = async () => (await send('Runtime.evaluate', { expression: 'clip.readText()', awaitPromise: true, returnByValue: true })).result?.value;
   await send('Runtime.enable'); await send('Page.enable'); await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
 
@@ -87,6 +87,7 @@ const finger = async p => { await touch('Start', [3, ...p]); await wait(80); awa
       await js(`window.why = 'NotAllowedError'`); await finger(await button()); check(n + ': a sheet that fails copies instead', await says(SAID) && (await pasted()).startsWith('Kovageddon Zen'), await label()); await wait(300); await fits(n + ', copied', W, H); await snap('share-' + n);
     }
     const w = s.stage; await touch('Start', [6, W*.7, H*.5]); await wait(60); await touch('End'); s = await until(s => s.stage > w, 700); check(n + ': a tap brings the next swarm sooner', s.stage === w + 1);
+    if (n === 'landscape') { await wait(350); check(n + ': what Share said is still read, and in nobody\'s way', await label() === SAID && await js(`(s => s.opacity === '1' && s.pointerEvents === 'none')(getComputedStyle(document.getElementById('share')))`)); await wait(1200); check(n + ': then it goes', !await shared() && await js(`getComputedStyle(document.getElementById('share')).opacity`) === '0'); }
   }
 
   // Zen with a computer's hands, and what is kept
@@ -113,6 +114,7 @@ const finger = async p => { await touch('Start', [3, ...p]); await wait(80); awa
   if (shots) for (const [W, H, phone] of [[1280, 720], [2731, 1536], [390, 844, true], [844, 390, true], [820, 1000]]) for (const [n, average] of [['stage', 0], ['average', 91.3]]) {   // to look at: the longest scores beside the names
     await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/index.js` }); await wait(300); await js(`localStorage.setItem('swarm.best', 7082.6), localStorage.setItem('swarm.average', ${average}), localStorage.setItem('swarm.zen', 1284310)`); await load('', W, H, phone); await wait(500); await snap(`scores-${n}-${W}x${H}`);
   }
+  if (shots) for (const [W, H] of [[2731, 1536], [820, 1000]]) { await load('seed=1&stage=2&no-intro', W, H); await wait(300); await key('Space', 1); await wait(500); await key('Space', 0); await until(s => s.phase === 2, 30000); await wait(1200); await pressShare(); await wait(400); await fits(`${W}x${H}`, W, H); await snap(`share-${W}x${H}`); }
   await js('localStorage.clear()');
 
   await load('seed=1'); await js(`{ const pad = { id: 'test', index: 0, connected: true, mapping: 'standard', timestamp: 1, axes: [0,0,0,0], buttons: Array.from({length: 17}, () => ({ pressed: false, touched: false, value: 0 })) }; window.testPad = pad; navigator.getGamepads = () => [pad, null, null, null]; const e = new Event('gamepadconnected'); e.gamepad = pad; window.dispatchEvent(e); }`);

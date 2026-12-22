@@ -99,6 +99,14 @@ pub struct Game {
     seed: u64,
     // The title's demonstration: the bot plays and nothing counts.
     demo: bool,
+    // Generated swarms for ever, from their own seed; what they came to so far, and the biggest of them.
+    zen: bool,
+    zen_seed: u64,
+    zen_kills: u64,
+    zen_best: u32,
+    plan: Stage,
+    palette: u32,
+    style: u32,
     // From 1, and how many enemies it began with.
     stage: u32,
     total: u32,
@@ -144,6 +152,13 @@ pub export fn swarm_new(seed: u64) Game {
     var g = Game{
         seed: seed,
         demo: true,
+        zen: false,
+        zen_seed: seed,
+        zen_kills: 0,
+        zen_best: 0,
+        plan: STAGE[usize(DEMO_FIRST - 1)],
+        palette: 0,
+        style: 0,
         stage: DEMO_FIRST,
         total: 0,
         arena: 0.0,
@@ -191,15 +206,30 @@ pub export fn swarm_start_stage(g: mut Game, stage: u32) {
     g->announce(true)
 }
 
+// Back to the title and its demonstration, from anywhere.
+pub export fn swarm_title(g: mut Game) {
+    g->begin(DEMO_FIRST, true)
+}
+
 const DEMO_FIRST: u32 = 3
 const DEMO_LAST: u32 = 7
 
 // Sets a stage up. Its swarm depends on the seed and the stage alone, so a retry meets the same.
 fn (g: mut Game)->begin(stage: u32, demo: bool) {
-    let plan: Stage = STAGE[usize(stage - 1)]
+    g.zen = false
+    g.palette = 0
+    g.style = 0
+    g.plan = STAGE[usize(stage - 1)]
+    g->reset(stage, demo, g.seed)
+    g->muster()
+    g.total = u32(g.crowd.n)
+}
+
+// An empty arena for the plan in place, and everything about the player and the last swarm forgotten.
+fn (g: mut Game)->reset(stage: u32, demo: bool, seed: u64) {
     g.demo = demo
     g.stage = stage
-    g.arena = plan.arena
+    g.arena = g.plan.arena
     g.act = ACT_HERD
     g.stage_tick = 0
     g.act_tick = 0
@@ -212,19 +242,17 @@ fn (g: mut Game)->begin(stage: u32, demo: bool) {
     g.danger = 0.0
     g.shake = 0.0
     g.spin = 1.0
-    g.rng = Rng.new(g.seed +% u64(stage) *% 0x9e3779b97f4a7c15)
+    g.rng = Rng.new(seed +% u64(stage) *% 0x9e3779b97f4a7c15)
     g.player = Player{ safe: 1.0, .. }
     g.chain = Chain{ .. }
-    let zoom: f32 = herd_zoom(plan.arena)
+    let zoom: f32 = herd_zoom(g.arena)
     g.camera = Camera{ zoom: zoom, old_zoom: zoom, .. }
     g.bot = Bot.new()
     g.crowd.n = 0
     g.crowd.next_id = 0
     g.fx.sparks->clear()
     g.fx.rings->clear()
-    g.fx.rng = Rng.new(g.seed +% u64(stage))
-    g->muster()
-    g.total = u32(g.crowd.n)
+    g.fx.rng = Rng.new(seed +% u64(stage))
 }
 
 fn (g: mut Game)->announce(fresh: bool) {
@@ -243,7 +271,10 @@ fn (g: Game).phase() u32 {
         ACT_CHAIN => return PHASE_CHAIN
         _ => {}
     }
-    if g.share() < STAGE[usize(g.stage - 1)].target {
+    if g.zen {
+        return PHASE_CLEARED
+    }
+    if g.share() < g.plan.target {
         return PHASE_FAILED
     }
     if g.stage == STAGES {
@@ -254,6 +285,13 @@ fn (g: Game).phase() u32 {
 
 // START: into the game, on to the next stage, or this one again.
 fn (g: mut Game)->proceed() {
+    if g.zen {
+        if g.act == ACT_RESULT {
+            g->begin_zen(math::min(g.stage, 999999999) + 1)
+            g->announce(true)
+        }
+        return
+    }
     match g.phase() {
         PHASE_TITLE, PHASE_FINISHED => {
             g->begin(1, false)

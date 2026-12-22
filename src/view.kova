@@ -74,7 +74,16 @@ pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
         s->add(px, py, 0.7, heading(p.face_x, p.face_y), 0.85, 0.0, tint, glow)
         if p.charge > 0.0 || g.beat > 0 {
             let full: f32 = math::max(p.charge / CHARGE_TIME, g.loaded)
-            s->add(px, py, 0.1, 0.0, blast_radius(full), 7.0, tint.blend(WAVE[0], full), 0.4 + full)
+            s->add(
+                px,
+                py,
+                0.1,
+                0.0,
+                blast_radius(full),
+                7.0,
+                tint.blend(wave_tint(g.palette, 0), full),
+                0.4 + full,
+            )
         }
     }
     for r in g.fx.rings {
@@ -86,7 +95,7 @@ pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
         if e.fuse == DEAD {
             continue
         }
-        var tint: Tint = e.tint()
+        var tint: Tint = e.tint(g.palette)
         var scale: f32 = enemy_radius(e.kind) * (0.92 + 0.16 * f32(e.id % 8) / 7.0)
         // The ones that follow burn brighter than the ones still to be gathered.
         var glow: f32 = 0.2 + 0.35 * f32(u32(e.awake)) + 0.6 * e.heat
@@ -95,7 +104,7 @@ pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
             scale *= f32(e.clock) / 20.0
         }
         if e.fuse > 0 {
-            tint = wave_tint(e.hop).blend(hot, 0.45)
+            tint = wave_tint(g.palette, e.hop).blend(hot, 0.45)
             scale *= 1.0 + 0.5 / f32(e.fuse)
             glow = 2.0
         } else {
@@ -122,28 +131,13 @@ pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
     return s.n
 }
 
-// Chasers run from violet to magenta, so the pack has grain; darters are amber, brutes crimson.
-fn (e: Enemy).tint() Tint {
-    match e.kind {
-        KIND_DARTER => return Tint{ r: 1.0, g: 0.62, b: 0.1 }
-        KIND_SHIELDED => return Tint{ r: 0.35, g: 0.75, b: 1.0 }
-        KIND_BRUTE => return Tint{ r: 1.0, g: 0.12, b: 0.22 }
-        _ => {
-            return Tint{ r: 0.5, g: 0.15, b: 1.0 }.blend(
-                Tint{ r: 1.0, g: 0.12, b: 0.7 },
-                f32(e.id % 16) / 15.0,
-            )
-        }
-    }
-}
-
 pub export fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
     if out == null {
         return 0
     }
     let part: f32 = 1.0 - g.behind() / STEP
     let c: Camera = g.camera
-    let plan: Stage = STAGE[usize(g.stage - 1)]
+    let plan: Stage = g.plan
     let share: f32 = g.share()
     let used: u64
     if g.act == ACT_HERD {
@@ -152,13 +146,40 @@ pub export fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
         used = g.act_tick
     }
     var total: f32 = 0.0
-    for v in g.best {
-        total += v
+    var cleared: u32 = 0
+    for at in 0..<usize(STAGES) {
+        total += g.best[at]
+        cleared += u32(g.best[at] >= STAGE[at].target)
     }
-    let h: [24]f32 = [
+    let average: f32
+    if cleared == STAGES {
+        average = total * 100.0 / f32(STAGES)
+    } else {
+        average = 0.0
+    }
+    let stage_best: f32
+    if g.zen {
+        stage_best = 0.0
+    } else {
+        stage_best = g.best[usize(g.stage - 1)]
+    }
+    // Zen: the chain that is still running, and how long until the next swarm.
+    let now: u32
+    if g.zen && g.act == ACT_CHAIN {
+        now = g.chain.count
+    } else {
+        now = 0
+    }
+    let wait: f32
+    if g.zen && g.act == ACT_RESULT {
+        wait = math::max(f32(ZEN_PAUSE) - f32(g.stage_tick - g.act_tick), 0.0) * STEP
+    } else {
+        wait = 0.0
+    }
+    let h: [32]f32 = [
         f32(g.phase()),
         total * 100.0,
-        g.best[usize(g.stage - 1)] * 100.0,
+        stage_best * 100.0,
         f32(g.chain.count),
         f32(g.chain_best),
         1.0,
@@ -180,8 +201,16 @@ pub export fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
         share * 100.0,
         plan.target * 100.0,
         math::max(plan.seconds - f32(used) * STEP, 0.0),
+        f32(u32(g.zen)),
+        f32(g.zen_kills + u64(now)),
+        f32(math::max(g.zen_best, now)),
+        f32(g.palette),
+        f32(g.style),
+        average,
+        wait,
+        f32(g.total),
     ]
-    let n: u64 = math::min(out_len, 24)
+    let n: u64 = math::min(out_len, 32)
     put(out, 0, h[..<usize(n)])
     return n
 }

@@ -1,0 +1,269 @@
+// Zen: one generated swarm after another, for ever. Nothing can be lost, so nothing here has to be fair,
+// only different from the swarm before and possible to gather.
+
+import std::math
+
+// How long a result stays before the next swarm comes by itself, in steps.
+const ZEN_PAUSE: u64 = 170
+// Nobody starts nearer to the player than this.
+const CLEARING: f32 = 23.0
+
+const LAY_PACKS: u32 = 0
+const LAY_RING: u32 = 1
+const LAY_SPIRAL: u32 = 2
+const LAY_BARS: u32 = 3
+const LAY_FLOWER: u32 = 4
+const LAY_DOTS: u32 = 5
+const LAY_MOON: u32 = 6
+// And one more, all over the place.
+const LAYS: u32 = 8
+
+struct Mix {
+    brutes: f32,
+    darters: f32,
+    shields: f32,
+}
+
+const MIX: [6]Mix = [
+    Mix{ brutes: 0.0, darters: 0.0, shields: 0.0 },
+    Mix{ brutes: 0.03, darters: 0.0, shields: 0.0 },
+    Mix{ brutes: 0.008, darters: 0.1, shields: 0.0 },
+    Mix{ brutes: 0.05, darters: 0.0, shields: 0.3 },
+    Mix{ brutes: 0.012, darters: 0.02, shields: 0.05 },
+    Mix{ brutes: 0.025, darters: 0.05, shields: 0.0 },
+]
+
+// The least and the most of each size of swarm. Small ones between big ones keep both special.
+const SIZE: [6][2]f32 = [
+    [250.0, 600.0],
+    [900.0, 1600.0],
+    [1600.0, 2600.0],
+    [2600.0, 4000.0],
+    [4000.0, 6000.0],
+    [8000.0, 10000.0],
+]
+
+// The swarm in place `n` of an endless run through `kinds` things in shuffled order, never the same twice in a row.
+// `kinds` is 3 to 8: with fewer, the swap would move the last one too.
+fn shuffled(seed: u64, salt: u64, n: u32, kinds: u32) u32 {
+    let block: u32 = n / kinds
+    var order: [8]u32 = shuffle(seed, salt, block, kinds)
+    if block > 0 && shuffle(seed, salt, block - 1, kinds)[usize(kinds - 1)] == order[0] {
+        let first: u32 = order[0]
+        order[0] = order[1]
+        order[1] = first
+    }
+    return order[usize(n % kinds)]
+}
+
+fn shuffle(seed: u64, salt: u64, block: u32, kinds: u32) [8]u32 {
+    var rng = Rng.new(seed +% salt *% 0x9e3779b97f4a7c15 +% u64(block) *% 0xd1b54a32d192ed03)
+    var order: [8]u32 = [0, 1, 2, 3, 4, 5, 6, 7]
+    for i in 1..<usize(kinds) {
+        let to = usize(rng->below(u32(i) + 1))
+        let held: u32 = order[i]
+        order[i] = order[to]
+        order[to] = held
+    }
+    return order
+}
+
+pub export fn swarm_start_zen(g: mut Game, seed: u64, round: u32) {
+    g.zen_seed = seed
+    g.zen_kills = 0
+    g.zen_best = 0
+    g->begin_zen(math::clamp(round, 1, 1000000000))
+    g->announce(true)
+}
+
+// Sets a swarm up. It depends on the seed and the round alone.
+fn (g: mut Game)->begin_zen(round: u32) {
+    let seed: u64 = g.zen_seed
+    let n: u32 = round - 1
+    var lay: u32 = shuffled(seed, 1, n, LAYS)
+    var mix: Mix = MIX[usize(shuffled(seed, 2, n, 6))]
+    var size: [2]f32 = SIZE[usize(shuffled(seed, 3, n, 6))]
+    if round == 1 {
+        // The first one is easy to read.
+        lay = LAY_PACKS
+        mix = MIX[1]
+        size = SIZE[1]
+    } else if lay == LAY_RING {
+        size = SIZE[3]
+    }
+    var rng = Rng.new(seed +% u64(round) *% 0x9e3779b97f4a7c15)
+    let count: f32 = rng->range(size[0], size[1])
+    let wide: f32 = math::sqrt(count)
+    var arena: f32 = math::min(36.0 + 0.72 * wide, 108.0)
+    if lay == LAY_RING {
+        arena = 84.0
+    }
+    g.zen = true
+    g.palette = shuffled(seed, 4, n, PALETTES)
+    g.style = shuffled(seed, 5, n, STYLES)
+    g.plan = Stage{ arena: arena, seconds: 28.0 + 0.27 * wide, target: 0.0 }
+    g->reset(round, false, seed)
+    g->lay_out(lay, u32(count), mix)
+    g.total = u32(g.crowd.n)
+}
+
+// One enemy near x, y: outside the clearing, inside the arena.
+fn (g: mut Game)->place(x: f32, y: f32, mix: Mix) {
+    let far: f32 = math::sqrt(x * x + y * y) + 0.001
+    let rim: f32 = g.arena - 1.5
+    let to: f32
+    if far < CLEARING {
+        to = CLEARING + 7.0 * g.rng->unit()
+    } else if far > rim {
+        to = rim - 6.0 * g.rng->unit()
+    } else {
+        to = far
+    }
+    let kind: u32 = g->draw(mix.brutes, mix.darters, mix.shields)
+    g.crowd->add(kind, x / far * to, y / far * to, 0.0, 0.0, 0)
+}
+
+fn (g: mut Game)->place_round(x: f32, y: f32, size: u32, mix: Mix) {
+    let wide: f32 = math::sqrt(f32(size)) * 0.78
+    for _ in 0..<size {
+        let r: f32 = wide * math::sqrt(g.rng->unit())
+        let a: f32 = g.rng->range(0.0, 6.2831855)
+        g->place(x + r * cos(a), y + r * sin(a), mix)
+    }
+}
+
+fn cos(a: f32) f32 {
+    return f32(math::cos(f64(a)))
+}
+
+fn sin(a: f32) f32 {
+    return f32(math::sin(f64(a)))
+}
+
+// How wide a band this long has to be for `size` enemies to stand as loosely as in a pack.
+fn band(size: f32, long: f32) f32 {
+    return math::clamp(1.9 * size / long, 4.0, 26.0)
+}
+
+fn (g: mut Game)->lay_out(lay: u32, count: u32, mix: Mix) {
+    let turn: f32 = g.rng->range(0.0, 6.2831855)
+    let rim: f32 = g.arena
+    let many: f32 = f32(count)
+    match lay {
+        LAY_PACKS => {
+            let packs: u32 = 2 + g.rng->below(6)
+            for i in 0..<packs {
+                let a: f32 = turn + 6.2831855 * (f32(i) + g.rng->range(-0.12, 0.12)) / f32(packs)
+                let far: f32 = rim * g.rng->range(0.58, 0.7)
+                g->place_round(
+                    far * cos(a),
+                    far * sin(a),
+                    count * (i + 1) / packs - count * i / packs,
+                    mix,
+                )
+            }
+        }
+        LAY_RING => {
+            // Stage 7's closing ring, with one or two ways out.
+            let gaps: u32 = 1 + g.rng->below(2)
+            let gap: f32 = 1.3 / f32(gaps)
+            let span: f32 = 6.2831855 / f32(gaps)
+            for i in 0..<count {
+                let a: f32 = turn + span * f32(i % gaps) + (span - gap) * g.rng->unit()
+                let r: f32 = 52.0 + g.rng->range(0.0, 20.0)
+                g->marcher(g->draw(mix.brutes, mix.darters, mix.shields), a, r)
+            }
+        }
+        LAY_SPIRAL => {
+            let arms: u32 = 1 + g.rng->below(4)
+            var sweep: f32 = g.rng->range(1.8, 3.6)
+            if g.rng->below(2) == 0 {
+                sweep = -sweep
+            }
+            let run: f32 = rim - CLEARING - 6.0
+            let bend: f32 = sweep * (CLEARING + run * 0.5)
+            let wide: f32 = band(many / f32(arms), math::sqrt(run * run + bend * bend))
+            for i in 0..<count {
+                // More of them outside, where the arm is longer.
+                let t: f32 = math::max(g.rng->unit(), g.rng->unit() * 0.8)
+                let r: f32 = CLEARING + 3.0 + run * t + wide * g.rng->range(-0.5, 0.5)
+                let a: f32 = turn + 6.2831855 * f32(i % arms) / f32(arms) + sweep * t
+                g->place(r * cos(a), r * sin(a), mix)
+            }
+        }
+        LAY_BARS => {
+            // Ranks on both sides of the player.
+            let pairs: u32 = 1 + g.rng->below(2)
+            let c: f32 = cos(turn)
+            let s: f32 = sin(turn)
+            for i in 0..<count {
+                let rank: u32 = i % (pairs * 2)
+                let out: f32 = CLEARING + 5.0 + (rim - CLEARING - 16.0) * f32(rank / 2) / 1.5
+                let half: f32 = math::sqrt(math::max(rim * rim - out * out, 100.0)) * 0.86
+                let wide: f32 = band(many / f32(pairs * 2), half * 2.0)
+                let along: f32 = half * g.rng->range(-1.0, 1.0)
+                var over: f32 = out + wide * g.rng->unit()
+                if rank % 2 == 0 {
+                    over = -over
+                }
+                g->place(along * c - over * s, along * s + over * c, mix)
+            }
+        }
+        LAY_FLOWER => {
+            let petals: f32 = f32(3 + g.rng->below(4))
+            let wide: f32 = band(many, 5.2 * rim)
+            for _ in 0..<count {
+                let a: f32 = g.rng->range(0.0, 6.2831855)
+                let r: f32 = rim * (0.6 + 0.22 * cos(petals * a)) + wide * g.rng->range(-0.5, 0.5)
+                g->place(r * cos(a + turn), r * sin(a + turn), mix)
+            }
+        }
+        LAY_DOTS => {
+            // Clumps on two circles.
+            let inner: u32 = 4 + g.rng->below(3)
+            let dots: u32 = inner * 3
+            for i in 0..<dots {
+                let a: f32
+                let far: f32
+                if i < inner {
+                    a = turn + 6.2831855 * f32(i) / f32(inner)
+                    far = rim * 0.5
+                } else {
+                    a = turn + 6.2831855 * (f32(i - inner) + 0.5) / f32(inner * 2)
+                    far = rim * 0.82
+                }
+                g->place_round(
+                    far * cos(a),
+                    far * sin(a),
+                    count * (i + 1) / dots - count * i / dots,
+                    mix,
+                )
+            }
+        }
+        LAY_MOON => {
+            // One big one, and small ones far from it.
+            let big: u32 = math::min(count * 6 / 10, 3500)
+            g->place_round(rim * 0.6 * cos(turn), rim * 0.6 * sin(turn), big, mix)
+            let small: u32 = 4 + g.rng->below(4)
+            let left: u32 = count - big
+            for i in 0..<small {
+                let a: f32 = turn + 1.5 + 3.3 * f32(i) / f32(small - 1)
+                let far: f32 = rim * g.rng->range(0.55, 0.8)
+                g->place_round(
+                    far * cos(a),
+                    far * sin(a),
+                    left * (i + 1) / small - left * i / small,
+                    mix,
+                )
+            }
+        }
+        _ => {
+            let near: f32 = CLEARING * CLEARING
+            for _ in 0..<count {
+                let r: f32 = math::sqrt(near + (rim * rim - near) * g.rng->unit())
+                let a: f32 = g.rng->range(0.0, 6.2831855)
+                g->place(r * cos(a), r * sin(a), mix)
+            }
+        }
+    }
+}

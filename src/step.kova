@@ -5,7 +5,8 @@ fn (g: mut Game)->step(want: Input, auto: bool) {
     g.stage_tick +%= 1
     g.kills_heard = 0
     let bot: bool = auto || g.demo
-    if g.act == ACT_RESULT && bot && g.stage_tick - g.act_tick > RESULT_TICKS {
+    let shown: u64 = g.stage_tick - g.act_tick
+    if g.act == ACT_RESULT && ((g.zen && shown >= ZEN_PAUSE) || (bot && shown > RESULT_TICKS)) {
         if g.demo {
             g->begin(DEMO_FIRST + (g.stage + 1 - DEMO_FIRST) % (DEMO_LAST + 1 - DEMO_FIRST), true)
         } else {
@@ -47,7 +48,7 @@ fn (g: mut Game)->step(want: Input, auto: bool) {
 }
 
 fn (g: Game).deadline() u64 {
-    return u64(STAGE[usize(g.stage - 1)].seconds * 60.0)
+    return u64(g.plan.seconds * 60.0)
 }
 
 fn toward_zero(v: f32) f32 {
@@ -209,8 +210,8 @@ fn (g: mut Game)->feel() {
     if g.act == ACT_CHAIN && g.chain.count >= 30 {
         slow = 1.0 - 0.55 * math::clamp(rush / (60.0 + 0.05 * f32(g.total)), 0.0, 1.0)
         // The last clusters decide it: nearly there, and nearly out of fire.
-        let short: f32 = STAGE[usize(g.stage - 1)].target - g.share()
-        if short > -0.02 && short < 0.08 && g.lit < 30 {
+        let short: f32 = g.plan.target - g.share()
+        if !g.zen && short > -0.02 && short < 0.08 && g.lit < 30 {
             slow = 0.35
         }
     }

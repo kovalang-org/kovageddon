@@ -185,7 +185,8 @@ pub fn (g: mut Game)->think() Input {
         let ready: bool = charge >= 0.98 && (close >= 30 || left < 0.5)
         fire = !ready && !(touching >= 1 && charge > 0.6 && p.safe <= 0.0)
     } else {
-        let enough: f32 = STAGE[usize(g.stage - 1)].target * 1.12
+        // Zen has no target: anything good will do.
+        let enough: f32 = math::max(g.plan.target, 0.6) * 1.12
         let frail: bool = p.health == 1 && g.bot.reach > total * enough
         fire = left < 3.0 || frail || (g.bot.closing && g.bot.reach > total * 0.94)
     }

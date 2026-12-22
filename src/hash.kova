@@ -36,6 +36,12 @@ pub export fn swarm_hash(g: Game) u64 {
         u64(g.crowd.n),
         u64(g.fx.sparks.len()),
         u64(g.fx.rings.len()),
+        u64(g.zen),
+        g.zen_seed,
+        g.zen_kills,
+        u64(g.zen_best),
+        u64(g.palette),
+        u64(g.style),
     ] {
         s->word(v)
     }

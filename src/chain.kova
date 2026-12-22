@@ -28,7 +28,7 @@ fn (g: mut Game)->detonate(charge: f32, forced: bool) {
     g->shock(x, y, reach, 1.0 + 3.0 * charge, energy)
     let tint = Tint{ r: 0.55, g: 0.95, b: 1.0 }
     g.fx->ring(x, y, reach * 4.2, 0.45, 1.0 + charge, tint)
-    g.fx->ring(x, y, reach * 2.6, 0.6, 0.8, WAVE[0])
+    g.fx->ring(x, y, reach * 2.6, 0.6, 0.8, wave_tint(g.palette, 0))
     g.fx->burst(x, y, 0.0, 0.0, 60 + u32(120.0 * charge), 16.0 + 20.0 * charge, 0.26, tint)
     g.flash = math::max(g.flash, 0.3 + 0.4 * charge)
     g.shake = math::max(g.shake, 0.3 + 0.4 * charge)
@@ -143,15 +143,17 @@ fn (g: mut Game)->explode(at: usize) {
             }
         }
     }
-    let tint: Tint = wave_tint(e.hop)
+    let tint: Tint = wave_tint(g.palette, e.hop)
     if brute {
         g.fx->burst(e.x, e.y, e.vx, e.vy, 60, 26.0, 0.32, tint)
         g.fx->ring(e.x, e.y, 26.0, 0.5, 1.2, tint)
         g.shake = math::max(g.shake, 0.4)
     } else {
-        g.fx->burst(e.x, e.y, e.vx, e.vy, 10, 9.0 + 7.0 * e.energy, 0.2, tint)
-        if g.fx.rings.len() < MAX_RINGS / 2 && g.fx.rng->below(6) == 0 {
-            g.fx->ring(e.x, e.y, 9.0, 0.35, 0.5, tint)
+        let style: Style = STYLE[usize(g.style)]
+        let force: f32 = style.force * (9.0 + 7.0 * e.energy)
+        g.fx->burst(e.x, e.y, e.vx, e.vy, style.sparks, force, style.size, tint)
+        if g.fx.rings.len() < MAX_RINGS / 2 && g.fx.rng->below(style.ring_in) == 0 {
+            g.fx->ring(e.x, e.y, 9.0, 0.35, style.ring, tint)
         }
     }
     g.chain.x += (e.x - g.chain.x) * 0.02
@@ -195,6 +197,13 @@ fn (g: mut Game)->conclude() {
     g.act_tick = g.stage_tick
     g->emit(EV_RESULT, g.chain.x, g.chain.y, share)
     if g.demo {
+        return
+    }
+    if g.zen {
+        // Whatever it took counts, and the next one comes.
+        g.zen_kills += u64(g.chain.count)
+        g.zen_best = math::max(g.zen_best, g.chain.count)
+        g.flash = 0.5
         return
     }
     let at = usize(g.stage - 1)

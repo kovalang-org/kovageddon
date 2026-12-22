@@ -1,0 +1,150 @@
+// How a swarm looks and blows up. The stages use the first of each; Zen goes through them all.
+
+const PALETTES: u32 = 6
+const STYLES: u32 = 4
+
+struct Palette {
+    // The two ends of the chasers' range, so that a pack has grain.
+    near: Tint,
+    far: Tint,
+    darter: Tint,
+    shielded: Tint,
+    brute: Tint,
+    // The wave's colour by hop, from the player outwards.
+    wave: [8]Tint,
+}
+
+const PALETTE: [6]Palette = [
+    // Violet to magenta; the wave leaves the player amber and cools as it travels.
+    Palette{
+        near: Tint{ r: 0.5, g: 0.15, b: 1.0 },
+        far: Tint{ r: 1.0, g: 0.12, b: 0.7 },
+        darter: Tint{ r: 1.0, g: 0.62, b: 0.1 },
+        shielded: Tint{ r: 0.35, g: 0.75, b: 1.0 },
+        brute: Tint{ r: 1.0, g: 0.12, b: 0.22 },
+        wave: WAVE,
+    },
+    // Lime to teal, burning violet.
+    Palette{
+        near: Tint{ r: 0.45, g: 1.0, b: 0.12 },
+        far: Tint{ r: 0.02, g: 0.75, b: 0.42 },
+        darter: Tint{ r: 1.0, g: 0.3, b: 0.85 },
+        shielded: Tint{ r: 0.75, g: 0.8, b: 1.0 },
+        brute: Tint{ r: 1.0, g: 0.5, b: 0.05 },
+        wave: [
+            Tint{ r: 1.0, g: 1.0, b: 0.45 },
+            Tint{ r: 0.6, g: 1.0, b: 0.15 },
+            Tint{ r: 0.1, g: 1.0, b: 0.45 },
+            Tint{ r: 0.1, g: 0.85, b: 1.0 },
+            Tint{ r: 0.3, g: 0.4, b: 1.0 },
+            Tint{ r: 0.7, g: 0.25, b: 1.0 },
+            Tint{ r: 1.0, g: 0.2, b: 0.8 },
+            Tint{ r: 1.0, g: 0.6, b: 0.3 },
+        ],
+    },
+    // Orange to red, burning cold.
+    Palette{
+        near: Tint{ r: 1.0, g: 0.45, b: 0.05 },
+        far: Tint{ r: 1.0, g: 0.08, b: 0.06 },
+        darter: Tint{ r: 1.0, g: 0.95, b: 0.35 },
+        shielded: Tint{ r: 0.4, g: 0.7, b: 1.0 },
+        brute: Tint{ r: 0.85, g: 0.15, b: 1.0 },
+        wave: [
+            Tint{ r: 0.9, g: 1.0, b: 1.0 },
+            Tint{ r: 0.35, g: 0.9, b: 1.0 },
+            Tint{ r: 0.12, g: 0.55, b: 1.0 },
+            Tint{ r: 0.3, g: 0.25, b: 1.0 },
+            Tint{ r: 0.65, g: 0.2, b: 1.0 },
+            Tint{ r: 1.0, g: 0.2, b: 0.75 },
+            Tint{ r: 1.0, g: 0.35, b: 0.2 },
+            Tint{ r: 1.0, g: 0.85, b: 0.4 },
+        ],
+    },
+    // Blue to indigo, burning gold.
+    Palette{
+        near: Tint{ r: 0.08, g: 0.35, b: 1.0 },
+        far: Tint{ r: 0.42, g: 0.2, b: 1.0 },
+        darter: Tint{ r: 1.0, g: 0.35, b: 0.6 },
+        shielded: Tint{ r: 0.85, g: 0.9, b: 1.0 },
+        brute: Tint{ r: 1.0, g: 0.6, b: 0.1 },
+        wave: [
+            Tint{ r: 1.0, g: 0.95, b: 0.7 },
+            Tint{ r: 1.0, g: 0.8, b: 0.2 },
+            Tint{ r: 1.0, g: 0.55, b: 0.08 },
+            Tint{ r: 1.0, g: 0.3, b: 0.1 },
+            Tint{ r: 1.0, g: 0.15, b: 0.4 },
+            Tint{ r: 0.75, g: 0.2, b: 1.0 },
+            Tint{ r: 0.25, g: 0.45, b: 1.0 },
+            Tint{ r: 0.5, g: 0.95, b: 1.0 },
+        ],
+    },
+    // Yellow to amber, burning green and blue.
+    Palette{
+        near: Tint{ r: 1.0, g: 0.88, b: 0.15 },
+        far: Tint{ r: 1.0, g: 0.5, b: 0.05 },
+        darter: Tint{ r: 0.25, g: 1.0, b: 0.6 },
+        shielded: Tint{ r: 0.55, g: 0.7, b: 1.0 },
+        brute: Tint{ r: 1.0, g: 0.12, b: 0.3 },
+        wave: [
+            Tint{ r: 1.0, g: 1.0, b: 0.8 },
+            Tint{ r: 0.7, g: 1.0, b: 0.4 },
+            Tint{ r: 0.15, g: 1.0, b: 0.5 },
+            Tint{ r: 0.05, g: 0.85, b: 0.85 },
+            Tint{ r: 0.15, g: 0.5, b: 1.0 },
+            Tint{ r: 0.5, g: 0.25, b: 1.0 },
+            Tint{ r: 1.0, g: 0.25, b: 0.65 },
+            Tint{ r: 1.0, g: 0.65, b: 0.2 },
+        ],
+    },
+    // Pink to crimson, burning white and mint.
+    Palette{
+        near: Tint{ r: 1.0, g: 0.42, b: 0.62 },
+        far: Tint{ r: 0.9, g: 0.05, b: 0.28 },
+        darter: Tint{ r: 1.0, g: 0.85, b: 0.25 },
+        shielded: Tint{ r: 0.6, g: 0.75, b: 1.0 },
+        brute: Tint{ r: 0.5, g: 0.2, b: 1.0 },
+        wave: [
+            Tint{ r: 1.0, g: 1.0, b: 1.0 },
+            Tint{ r: 0.6, g: 1.0, b: 0.85 },
+            Tint{ r: 0.15, g: 1.0, b: 0.7 },
+            Tint{ r: 0.15, g: 0.7, b: 1.0 },
+            Tint{ r: 0.5, g: 0.35, b: 1.0 },
+            Tint{ r: 1.0, g: 0.3, b: 0.9 },
+            Tint{ r: 1.0, g: 0.4, b: 0.4 },
+            Tint{ r: 1.0, g: 0.85, b: 0.5 },
+        ],
+    },
+]
+
+// What a dying enemy throws about: today's sparks, more debris, slow embers, rings.
+struct Style {
+    sparks: u32,
+    force: f32,
+    size: f32,
+    // One death in this many leaves a ring.
+    ring_in: u32,
+    ring: f32,
+}
+
+const STYLE: [4]Style = [
+    Style{ sparks: 10, force: 1.0, size: 0.2, ring_in: 6, ring: 0.5 },
+    Style{ sparks: 17, force: 1.6, size: 0.15, ring_in: 14, ring: 0.4 },
+    Style{ sparks: 7, force: 0.55, size: 0.32, ring_in: 12, ring: 0.4 },
+    Style{ sparks: 4, force: 0.9, size: 0.18, ring_in: 2, ring: 0.8 },
+]
+
+fn wave_tint(palette: u32, hop: u32) Tint {
+    let wave: [8]Tint = PALETTE[usize(palette)].wave
+    let at: usize = usize(hop / 3) % 8
+    return wave[at].blend(wave[(at + 1) % 8], f32(hop % 3) / 3.0)
+}
+
+fn (e: Enemy).tint(palette: u32) Tint {
+    let p: Palette = PALETTE[usize(palette)]
+    match e.kind {
+        KIND_DARTER => return p.darter
+        KIND_SHIELDED => return p.shielded
+        KIND_BRUTE => return p.brute
+        _ => return p.near.blend(p.far, f32(e.id % 16) / 15.0)
+    }
+}

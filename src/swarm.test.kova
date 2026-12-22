@@ -1,11 +1,12 @@
+import std::math
 import std::ptr
 import std::testing
 
 const FRAME: f32 = 0.016667
 
 fn (g: Game).slot_of(at: usize) f32 {
-    var out = List<f32>.filled(24, -1.0)
-    testing::expect(swarm_hud(g, ptr::of(mut out[0]), 24) == 24)
+    var out = List<f32>.filled(32, -1.0)
+    testing::expect(swarm_hud(g, ptr::of(mut out[0]), 32) == 32)
     return out[at]
 }
 
@@ -117,4 +118,80 @@ test "every stage plays out for ten minutes without a panic" {
     var g: Game = swarm_new(6)
     swarm_start_stage(mut g, 4)
     g->frames(36000, 0.0, 0.0, BTN_AUTO)
+}
+
+test "zen: dying or running out of time brings the next swarm, and every kill is counted" {
+    var g: Game = swarm_new(7)
+    swarm_start_zen(mut g, 11, 1)
+    var kills: f32 = 0.0
+    var best: f32 = 0.0
+    for round in 1..=u32(12) {
+        testing::expect(g.slot_of(0) == 1.0 && g.slot_of(24) == 1.0)
+        testing::expect(g.slot_of(9) == f32(round) && g.slot_of(22) == 0.0)
+        // Nobody at the controls: the core goes off by itself in the end.
+        for _ in 0..<u32(5000) {
+            g->frames(1, 0.0, 0.0, 0)
+            testing::expect(g.slot_of(25) >= kills)
+            if g.act == ACT_RESULT {
+                break
+            }
+        }
+        testing::expect(g.slot_of(0) == 4.0)
+        kills += g.slot_of(3)
+        best = math::max(best, g.slot_of(3))
+        testing::expect(g.slot_of(25) == kills && g.slot_of(26) == best)
+        testing::expect(g.slot_of(30) > 2.0)
+        g->frames(180, 0.0, 0.0, 0)
+    }
+    swarm_title(mut g)
+    testing::expect(g.slot_of(0) == 0.0 && g.slot_of(24) == 0.0)
+}
+
+test "zen: START skips the result and does nothing before it" {
+    var g: Game = swarm_new(7)
+    swarm_start_zen(mut g, 11, 3)
+    g->frames(60, 0.0, 0.0, 0)
+    g->frames(2, 0.0, 0.0, BTN_START)
+    testing::expect(g.slot_of(9) == 3.0 && g.stage_tick > 50)
+    for g.act != ACT_RESULT {
+        g->frames(1, 0.0, 0.0, 0)
+    }
+    g->frames(1, 0.0, 0.0, BTN_START)
+    testing::expect(g.slot_of(9) == 4.0 && g.slot_of(0) == 1.0)
+}
+
+test "zen: swarms differ from the one before, fit the arena and leave the player room" {
+    for seed in 1..=u64(4) {
+        var g: Game = swarm_new(1)
+        var palette: u32 = 99
+        var style: u32 = 99
+        for round in 1..=u32(100) {
+            swarm_start_zen(mut g, seed, round)
+            testing::expect(g.palette != palette && g.style != style)
+            palette = g.palette
+            style = g.style
+            testing::expect(g.crowd.n >= 250 && g.crowd.n <= MAX_ENEMIES)
+            for e in g.crowd.list[..<g.crowd.n] {
+                let far: f32 = math::sqrt(e.x * e.x + e.y * e.y)
+                testing::expect(far > 22.9 && far < g.arena)
+            }
+        }
+    }
+}
+
+test "zen: a seed and a round decide the swarm, however it was reached" {
+    var a: Game = swarm_new(1)
+    var b: Game = swarm_new(2)
+    swarm_start_zen(mut a, 5, 1)
+    for g_round in 1..=u32(4) {
+        for a.stage == g_round {
+            a->frames(1, 0.0, 0.0, 0)
+        }
+    }
+    swarm_start_zen(mut b, 5, 5)
+    testing::expect(a.stage == 5 && a.crowd.n == b.crowd.n && a.palette == b.palette)
+    b->frames(1, 0.0, 0.0, 0)
+    for i in 0..<a.crowd.n {
+        testing::expect(a.crowd.list[i].id == b.crowd.list[i].id)
+    }
 }

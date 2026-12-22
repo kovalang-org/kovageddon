@@ -34,15 +34,18 @@ const Quality QUALITY[QUALITIES] = {
     { .85f, 0, false, true, false, 1 }, { .7f, 0, false, false, false, 1 }, { .5f, 0, false, false, false, 1 },
 };
 
+// All that has the size of the picture. The one for sharing has a set of its own while it is made.
+#define SURFACE Target scene, out, hudt, bloom[LEVELS]; GLuint ms_fbo, ms_col, ms_dep; int w, h, sw, sh, levels, quality; Quality q;
+typedef struct { SURFACE } Surface;
+
 static struct {
     GLuint shape, floorp, ring, spark, tail, fire, halo, light, trailp, wave, gloss, noise, sky, back, dust, down, down1, upp, fade, final, hud;
-    GLuint vao_floor, vao_back, vbo_floor, ibo_floor, vbo_back; int floor_n, wave_at; float wave_t; Quality q; int quality;
+    GLuint vao_floor, vao_back, vbo_floor, ibo_floor, vbo_back; int floor_n, wave_at; float wave_t;
+    union { struct { SURFACE }; Surface surface; }; Surface other; bool still;   // still: a moment by itself, without what came before
     Target wave_t2[2];
     GLuint vao_shape, vao_quad, vao_halo, vao_hud, vbo_mesh, vbo_quad, vbo_inst, vbo_halo, vbo_hud;
     Range mesh[KINDS + 1];
-    Target scene, out, gloss_t, gloss_b, noise_t, hudt, light_t, trail_tex, bloom[LEVELS];
-    GLuint ms_fbo, ms_col, ms_dep, dep;
-    int w, h, sw, sh, levels;
+    Target gloss_t, gloss_b, noise_t, light_t, trail_tex, trail_other, wave_kept; GLuint pack; GLsync fence; int polls;
     GLenum hdr_i, hdr_f, hdr_t;
     float *sorted; int cap;
     int first[KINDS + 1], seen[KINDS];      // within each kind, those in view come first
@@ -287,6 +290,7 @@ bool render_init(void) {
     if (!half) target_make(&R.light_t, LIGHT_SIZE, LIGHT_SIZE, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
     target_make(&R.trail_tex, TRAIL_SIZE, TRAIL_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
     for (int i = 0; i < 2; i++) target_make(&R.wave_t2[i], WAVE_SIZE, WAVE_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
+    if (half) target_make(&R.wave_kept, WAVE_SIZE, WAVE_SIZE, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT);
     // the floor's lighting in two colour attachments of one framebuffer
     target_make(&R.gloss_b, GLOSS_SIZE, GLOSS_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
     target_make(&R.gloss_t, GLOSS_SIZE, GLOSS_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
@@ -340,6 +344,7 @@ void render_resize(int w, int h, int quality) {
         glBindFramebuffer(GL_FRAMEBUFFER, R.scene.fbo);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, R.ms_dep);
     }
+    if (R.still) return;
     const char *gpu = (const char *)glGetString(GL_RENDERER);
 #ifdef __EMSCRIPTEN__
     if (emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), "WEBGL_debug_renderer_info")) gpu = (const char *)glGetString(0x9246);
@@ -519,7 +524,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     glBindFramebuffer(GL_FRAMEBUFFER, R.light_t.fbo); glViewport(0, 0, LIGHT_SIZE, LIGHT_SIZE); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(R.light); u1(R.light, "u_half", half); u1(R.light, "u_gain", 1);
     draw_quads(SWARM_KIND_PLAYER, SWARM_KIND_PLAYER); draw_quads(SWARM_KIND_SPARK, SWARM_KIND_CHARGE); draw_quads(KIND_FIRE, KIND_FIRE);
-    float keep = expf(-v->dt*4.0f);
+    float keep = R.still ? 0 : expf(-v->dt*4.0f);
     glBindFramebuffer(GL_FRAMEBUFFER, R.trail_tex.fbo); glViewport(0, 0, TRAIL_SIZE, TRAIL_SIZE);
     glUseProgram(R.fade); u1(R.fade, "u_k", keep); glBlendFunc(GL_ZERO, GL_SRC_ALPHA); full_quad();
     glUseProgram(R.trailp); u1(R.trailp, "u_half", half); u1(R.trailp, "u_gain", 1 - keep); glBlendFunc(GL_ONE, GL_ONE);
@@ -629,11 +634,57 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     glActiveTexture(GL_TEXTURE0); glBindVertexArray(0); glUseProgram(0);
 }
 
+static unsigned char *flipped(unsigned char *a, int w, int h) {
+    size_t row = (size_t)w*4; unsigned char *b = malloc(row*(size_t)h); for (int y = 0; y < h; y++) memcpy(b + row*(size_t)y, a + row*(size_t)(h - 1 - y), row);
+    free(a); return b;
+}
 unsigned char *render_read_rgba(void) {
-    size_t row = (size_t)R.w*4; unsigned char *a = malloc(row*(size_t)R.h), *b = malloc(row*(size_t)R.h);
-    glBindFramebuffer(GL_FRAMEBUFFER, R.out.fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, R.w, R.h, GL_RGBA, GL_UNSIGNED_BYTE, a);
-    for (int y = 0; y < R.h; y++) memcpy(b + row*(size_t)y, a + row*(size_t)(R.h - 1 - y), row);
-    free(a); glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    return b;
+    unsigned char *a = malloc((size_t)R.w*(size_t)R.h*4); glBindFramebuffer(GL_FRAMEBUFFER, R.out.fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, R.w, R.h, GL_RGBA, GL_UNSIGNED_BYTE, a); glBindFramebuffer(GL_FRAMEBUFFER, 0); return flipped(a, R.w, R.h);
+}
+
+// ---- the picture for sharing
+static void swap_surface(void) { Surface s = R.surface; R.surface = R.other; R.other = s; Target t = R.trail_tex; R.trail_tex = R.trail_other; R.trail_other = t; }
+static void target_free(Target *t) { if (t->tex) { glDeleteTextures(1, &t->tex); glDeleteFramebuffers(1, &t->fbo); } *t = (Target){0}; }
+// The dents in the floor are the one thing that can't be drawn again from the instances. 256x256.
+void render_keep_waves(void) {
+    if (R.wave_at < 0) return;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, R.wave_t2[R.wave_at].fbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, R.wave_kept.fbo); glDisable(GL_SCISSOR_TEST);
+    glBlitFramebuffer(0, 0, WAVE_SIZE, WAVE_SIZE, 0, 0, WAVE_SIZE, WAVE_SIZE, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
+void render_picture_open(int w, int h) {
+    const bool half = R.wave_at >= 0; target_make(&R.trail_other, TRAIL_SIZE, TRAIL_SIZE, half ? GL_RGBA16F : GL_RGBA8, GL_RGBA, half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE);
+    swap_surface(); R.still = true; render_resize(w, h, 0); R.still = false; swap_surface();
+}
+void render_picture(const View *v, const float *inst, int count, const HudSeg *hud, int hud_count) {
+    float at[2] = { R.trail[0][0], R.trail[0][1] }; const int tail = R.trail_n; Target *wave = R.wave_at < 0 ? NULL : &R.wave_t2[R.wave_at], live = R.wave_t2[0];
+    if (wave) { live = *wave; *wave = R.wave_kept; }
+    swap_surface(); R.still = true; R.trail_n = 0; render_set_view(v); render_frame(inst, count, hud, hud_count, true);
+#ifdef __EMSCRIPTEN__
+    // Read by the GPU in its own time; render_picture_read() asks whether it has.
+    glGenBuffers(1, &R.pack); glBindBuffer(GL_PIXEL_PACK_BUFFER, R.pack); glBufferData(GL_PIXEL_PACK_BUFFER, R.w*R.h*4, NULL, GL_STREAM_READ);
+    glBindFramebuffer(GL_FRAMEBUFFER, R.out.fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, R.w, R.h, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0); R.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0); R.polls = 0; glFlush();
+#endif
+    swap_surface(); R.still = false; R.trail_n = tail; R.trail[0][0] = at[0]; R.trail[0][1] = at[1]; if (wave) *wave = live;
+}
+#ifdef __EMSCRIPTEN__
+EM_JS(void, web_pack_read, (unsigned char *to, int n), { GLctx.getBufferSubData(GLctx.PIXEL_PACK_BUFFER, 0, HEAPU8, to, n); });
+#endif
+unsigned char *render_picture_read(void) {
+#ifdef __EMSCRIPTEN__
+    if (glClientWaitSync(R.fence, 0, 0) == GL_TIMEOUT_EXPIRED && R.polls++ < 120) return NULL;
+    const int w = R.other.w, h = R.other.h; unsigned char *a = malloc((size_t)w*(size_t)h*4);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, R.pack); web_pack_read(a, w*h*4); glBindBuffer(GL_PIXEL_PACK_BUFFER, 0); return flipped(a, w, h);
+#else
+    swap_surface(); unsigned char *a = render_read_rgba(); swap_surface(); return a;
+#endif
+}
+void render_picture_close(void) {
+    Surface *s = &R.other; target_free(&s->scene); target_free(&s->out); target_free(&s->hudt); for (int i = 0; i < LEVELS; i++) target_free(&s->bloom[i]);
+    target_free(&R.trail_other); if (s->ms_fbo) { glDeleteFramebuffers(1, &s->ms_fbo); glDeleteRenderbuffers(1, &s->ms_col); }
+    if (s->ms_dep) glDeleteRenderbuffers(1, &s->ms_dep);
+    if (R.pack) glDeleteBuffers(1, &R.pack);
+    if (R.fence) glDeleteSync(R.fence);
+    R.pack = 0; R.fence = 0; *s = (Surface){0};
 }

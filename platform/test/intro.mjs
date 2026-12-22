@@ -1,10 +1,10 @@
 // Plays build/web in headless Chrome with real mouse, key, touch and gamepad events: the title's two choices, the stage intro, how it
 // is skipped, retry, sharing, Zen, the pause screen, saved scores and switches, and which device the title explains.  node platform/test/intro.mjs [DIR for screenshots]
-import { spawn } from 'node:child_process'; import { createServer } from 'node:http'; import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs'; import path from 'node:path'; import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process'; import { createServer } from 'node:http'; import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync, rmSync, existsSync } from 'node:fs'; import path from 'node:path'; import { tmpdir } from 'node:os';
 const root = path.resolve(import.meta.dirname, '../../build/web'), shots = process.argv[2], wait = ms => new Promise(r => setTimeout(r, ms));
 const type = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = createServer((q, r) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': type[path.extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); }).listen(0);
-const dir = mkdtempSync(path.join(tmpdir(), 'swarm-chrome.'));
+const dir = mkdtempSync(path.join(tmpdir(), 'swarm-chrome.')); const down = path.join(dir, 'saved'); mkdirSync(down);
 const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--window-size=1280,720', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let failed = 0; const check = (name, ok, seen) => { if (!ok) failed++; console.log(ok ? 'ok  ' : 'FAIL', name, seen === undefined ? '' : JSON.stringify(seen)); };
 try {
@@ -30,14 +30,15 @@ try {
   const corner = (W = 1280, H = 720) => { const U = Math.min(H/100, W/82); return [U*5.6, U*5.6]; };
   const on = (i, W = 1280, H = 720) => { const U = Math.min(H/100, W/82), one = H > W*1.1 || W < U*130, top = H*(one ? .35 : .40); if (i < 2) return one ? [W/2, top + U*(6.25 + 14.5*i)] : [W/2 + (i ? 32.5 : -32.5)*U, top + U*6.5]; const wide = one ? U*72 : U*96, each = (wide - U*4)/3; return [W/2 - wide/2 + (each + U*2)*(i - 2) + each/2, top + U*((one ? 27 : 13) + 8)]; };
   const tapKey = async k => { await key(k, 1); await wait(60); await key(k, 0); await wait(60); }, click = async p => { await mouse('Moved', ...p); await mouse('Pressed', ...p, 'left'); await wait(60); await mouse('Released', ...p, 'left'); };
-  // Share: what the button says, a real press on it, and what was copied.
-  const label = () => js(`document.getElementById('share').textContent`), shared = () => js(`(b => b.classList.contains('on') && getComputedStyle(b).opacity === '1')(document.getElementById('share'))`), SAID = 'Copied! Paste it anywhere';
+  // Share: what the button says, a real press on it, and the picture that was saved.
+  const label = () => js(`document.getElementById('share').textContent`), shared = () => js(`(b => b.classList.contains('on') && getComputedStyle(b).opacity === '1')(document.getElementById('share'))`), SHARE = 'SHARE RESULT', SAID = 'Saved!', SORRY = 'Could not make the picture';
   const button = () => js(`(r => [r.x + r.width/2, r.y + r.height/2, r.x, r.right, r.bottom, r.height])(document.getElementById('share').getBoundingClientRect())`);
   const pressShare = async () => click((await button()).slice(0, 2));
   const says = async (what, ms = 1500) => { for (const end = Date.now() + ms; Date.now() < end; await wait(20)) if (await label() === what) return true; return false; };
   const fits = async (n, W, H) => { const b = await button(); check(n + ': the button fits, on one line', b[2] >= 0 && b[3] <= W && b[4] <= H && b[5] < Math.max(50, H*.065), b); };
-  const pasted = async () => (await send('Runtime.evaluate', { expression: 'clip.readText()', awaitPromise: true, returnByValue: true })).result?.value;
-  await send('Runtime.enable'); await send('Page.enable'); await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+  const sizeOf = b => { if (b.readUInt32BE(0) === 0x89504e47) return b.includes('IEND') && ['png', b.readUInt32BE(16), b.readUInt32BE(20)]; for (let i = 2; b[0] === 255 && b[i] === 255; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return ['jpg', b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; };
+  const saved = async (keep, ms = 3000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(30)) { const f = readdirSync(down).find(f => /^kovageddon.*\.(png|jpg)$/.test(f)); if (f) { await wait(60); const b = readFileSync(path.join(down, f)), s = sizeOf(b); if (keep && shots) writeFileSync(path.join(shots, keep + path.extname(f)), b); rmSync(path.join(down, f)); return { name: f, kb: Math.round(b.length/1000), ok: !!s && f === 'kovageddon.' + s[0] && s[1] === 1200 && s[2] === 630 && b.length > 1e5 && b.length < 1.5e6 }; } } return { ok: false }; };
+  await send('Runtime.enable'); await send('Page.enable'); await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
 
   let s = await load('seed=1'); check('computer title', s.device === 'computer' && s.phase === 0, s.device); await wait(1500); await snap('title-computer');
   await click([700, 300]); await wait(400); check('a click beside the choices does nothing', (await st()).phase === 0);
@@ -58,13 +59,26 @@ try {
   }
 
   await load('seed=1&stage=2&no-intro'); await key('Space', 1); await wait(500); await key('Space', 0); s = await until(s => s.phase === 2, 30000); check('a poor blast fails', s.phase === 2, s.percent); await wait(900); await snap('result-computer');
-  await until(() => false, 200); check('the button is there', await shared() && await label() === 'Share result', await label()); const result = await js('swarmShareText()'); check('the text of a stage', /^Kovageddon: stage 2, [\d.]+% with one blast$/.test(result), result);
-  await js('window.clip = navigator.clipboard, 0'); await pressShare(); check('Share copies, and says so', await says(SAID), await label()); let got = await pasted(); check('the text and the link', got.startsWith(result + ' http://127.0.0.1:'), got); await wait(350); await snap('share-copied'); await fits('computer', 1280, 720);
-  await wait(1200); check('it says so long enough', await label() === SAID); check('then it is a button again', await says('Share result', 2000)); check('and the game has not moved on', (await st()).phase === 2);
-  await js(`clip.writeText('old'), Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }), 0`); await wait(100); await pressShare(); check('without navigator.clipboard it copies too', await says(SAID), await label()); got = await pasted(); check('the same text', got.startsWith(result + ' http://'), got); check('and the game has the keys again', await js('document.activeElement.id') === 'canvas'); await says('Share result', 4000);
-  await js(`clip.writeText('old'), Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) }, configurable: true }), 0`); await wait(100); await pressShare(); check('refused, it copies the old way', await says(SAID) && (await pasted()).startsWith(result), await label()); await says('Share result', 4000);
-  await js('document.execCommand = () => false, 0'); await pressShare(); check('only when both fail it says so', await says('Could not copy'), await label()); await says('Share result', 4000);
-  await js(`navigator.share = () => { window.sheet = 1; return Promise.resolve(); }, delete document.execCommand, 0`); await pressShare(); check('a computer copies even with navigator.share', await says(SAID) && !await js('window.sheet'), await label());
+  check('the button comes, with the picture', await shared() && await label() === SHARE, await label()); const result = await js('swarmShareText()'); check('the text of a stage', /^Kovageddon: stage 2, [\d.]+% with one blast$/.test(result), result);
+  await pressShare(); check('a computer saves the picture, and says so', await says(SAID), await label()); let got = await saved('picture-stage'); check('a valid picture of 1200x630', got.ok, got); await wait(200); await snap('share-saved'); await fits('computer', 1280, 720); check('the game has the keys again', await js('document.activeElement.id') === 'canvas');
+  await wait(1500); check('it says so long enough', await label() === SAID); check('then it is a button again', await says(SHARE, 2000)); check('and the game has not moved on', (await st()).phase === 2);
+  await js(`navigator.canShare = () => true, navigator.share = () => { window.sheet = 1; return Promise.resolve(); }, 0`); await pressShare(); check('a computer saves even with navigator.share', await says(SAID) && (await saved()).ok && !await js('window.sheet'), await label()); await says(SHARE, 4000);
+  await js(`window.make = URL.createObjectURL, URL.createObjectURL = () => { throw new Error('no'); }, 0`); await pressShare(); check('when saving fails it says so', await says(SORRY), await label()); await js('URL.createObjectURL = make, 0'); await says(SHARE, 4000);
+  // the same result held in a hand: every way a share sheet can go
+  const STUB = `window.sheet = null, navigator.canShare = d => !window.cannot && d.files.length === 1, navigator.share = d => { window.sheet = d; return new Promise((ok, no) => setTimeout(() => no(Object.assign(new Error('x'), { name: window.why || 'AbortError' })), window.open || 0)); }, 0`; await js(`window.mm = matchMedia, window.matchMedia = q => q === '(pointer: coarse)' ? { matches: true } : mm.call(window, q), 0`); await js(STUB);
+  await pressShare(); await wait(200); check('a phone opens the sheet; closing it is no failure', await js('!!sheet') && await label() === SHARE && !(await saved(null, 400)).ok, await label());
+  for (const [name, how] of [['a sheet that fails', `window.why = 'NotAllowedError', 0`], ['files it can\'t share', 'window.cannot = true, window.sheet = null, 0'], ['canShare that throws', `navigator.canShare = () => { throw new Error('x'); }, 0`], ['plain http, without a sheet', 'navigator.share = navigator.canShare = undefined, 0']]) { await js(how); await pressShare(); check('a phone, ' + name + ': it saves', await says(SAID) && (await saved()).ok, await label()); await says(SHARE, 4000); }
+  check('none of them opened the sheet again', !await js('window.sheet')); await js('window.matchMedia = mm, 0');
+  // the page alone, with pixels of the test's own: noise makes the PNG too big
+  const pixels = `(p => { for (let i = 0; i < p.length; i++) p[i] = i%4 === 3 ? 255 : Math.random()*256; swarmPicture(p, 1200, 630); })(new Uint8Array(1200*630*4))`, resave = async () => { await wait(1500); await pressShare(); const ok = await says(SAID), f = await saved(); await says(SHARE, 4000); return { ...f, ok: ok && f.ok }; };
+  await js(pixels); got = await resave(); check('a PNG that is too big becomes a JPEG', got.ok && got.name === 'kovageddon.jpg', got);
+  await js(`window.OC = OffscreenCanvas, OffscreenCanvas = undefined, ${pixels}`); got = await resave(); check('without OffscreenCanvas too', got.ok, got);
+  await js(`OffscreenCanvas = OC, window.W = Worker, Worker = undefined, ${pixels}`); got = await resave(); check('and without workers', got.ok, got); await js('Worker = W, 0');
+  // a picture that is late, and one that never comes
+  const again = async () => { await key('Space', 1); await until(s => s.phase === 1, 2000); await wait(100); await key('Space', 0); await wait(400); await key('Space', 1); await wait(500); await key('Space', 0); await until(s => s.phase === 2, 30000); await wait(2200); };
+  await js(`window.real = swarmPicture, swarmPicture = (...a) => { window.late = a; }, 0`); await again(); check('without a picture the button comes all the same', await shared()); await pressShare(); check('a press is answered', await says('One moment'), await label()); await js('real(...late), 0'); check('and the picture saved when it comes', await says(SAID) && (await saved()).ok, await label());
+  await says(SHARE, 4000); await again(); await pressShare(); check('one that never comes: a press is answered', await says('One moment'), await label()); check('and then it says so', await says(SORRY, 5000), await label());
+  await pressShare(); await says('One moment'); await wait(100);
   await key('Space', 1); s = await until(s => s.phase === 1, 2000); check('retry is instant, without intro', s.phase === 1 && s.intro === 0, s.timeLeft); await wait(250); await snap('retry'); let t = (await st()).timeLeft; check('and time runs', t < s.timeLeft, t); check('the held key does not charge', (await st()).charge === 0); await key('Space', 0);
 
   for (const [n, W, H] of [['portrait', 390, 844], ['landscape', 844, 390]]) {
@@ -79,15 +93,15 @@ const finger = async p => { await touch('Start', [3, ...p]); await wait(80); awa
     await finger(corner(W, H)); s = await finger(on(4, W, H)); check(n + ': a tap on SCREEN SHAKE switches it', s.paused && s.off.includes('shake'), s.off); s = await finger(on(4, W, H)); check(n + ': and back', s.paused && s.off.length === 0, s.off);
     s = await finger(on(1, W, H)); check(n + ': a tap on QUIT goes to the title', s.phase === 0 && !s.paused);
     await wait(400); await touch('Start', [4, ...at(1, W, H)]); await wait(80); s = await until(s => s.mode === 'zen', 1000); check(n + ': a tap on ZEN starts it', s.mode === 'zen'); s = await until(s => s.intro === 0, 3000); await wait(400); s = await st(); check(n + ': the finger that chose does not charge', s.charge === 0 && s.phase === 1); await touch('End'); await wait(500); await snap('zen-' + n);
-    await touch('Start', [5, W*.8, H*.45]); await wait(900); await touch('End'); s = await until(s => s.phase === 4, 30000); check(n + ': a blast in Zen gives a result, whatever it hit', s.phase === 4, s.kills); await wait(1300); await snap('zen-result-' + n);
-    await js(`navigator.canShare = () => true, navigator.share = d => { window.sheet = d; return Promise.reject(Object.assign(new Error('x'), { name: window.why || 'AbortError' })); }, window.clip = navigator.clipboard, 0`); await fits(n, W, H);
+    await touch('Start', [5, W*.8, H*.45]); await wait(900); await touch('End'); s = await until(s => s.phase === 4, 30000); check(n + ': a blast in Zen gives a result, whatever it hit', s.phase === 4, s.kills); await wait(1000); await snap('zen-result-' + n);
+    await js(STUB); await fits(n, W, H);
     if (n === 'portrait') {
-      await finger(await button()); const d = await js(`sheet && { text: sheet.text, url: sheet.url, files: (sheet.files || []).map(f => f.type) }`); check(n + ': Share opens the sheet with picture, text and link', d && /^Kovageddon Zen: [\d,]+ kills/.test(d.text) && d.url.startsWith('http') && d.files.join() === 'image/png', d); check(n + ': a closed sheet is no failure', await label() === 'Share result', await label());
+      await finger(await button()); const d = await js(`sheet && { text: sheet.text, url: sheet.url, files: sheet.files.map(f => [f instanceof File, f.name, f.type, f.size]) }`), f = d?.files[0]; check(n + ': Share opens the sheet with picture, text and link', d && /^Kovageddon Zen: [\d,]+ kills/.test(d.text) && d.url.startsWith('http') && d.files.length === 1 && f[0] && ['kovageddon.png,image/png', 'kovageddon.jpg,image/jpeg'].includes(f[1] + ',' + f[2]) && f[3] > 1e5, d); check(n + ': a closed sheet is no failure', await label() === SHARE && !(await saved(null, 300)).ok, await label());
     } else {
-      await js(`window.why = 'NotAllowedError'`); await finger(await button()); check(n + ': a sheet that fails copies instead', await says(SAID) && (await pasted()).startsWith('Kovageddon Zen'), await label()); await wait(300); await fits(n + ', copied', W, H); await snap('share-' + n);
+      await js(`window.why = 'NotAllowedError', window.open = 900`); await finger(await button());
     }
     const w = s.stage; await touch('Start', [6, W*.7, H*.5]); await wait(60); await touch('End'); s = await until(s => s.stage > w, 700); check(n + ': a tap brings the next swarm sooner', s.stage === w + 1);
-    if (n === 'landscape') { await wait(350); check(n + ': what Share said is still read, and in nobody\'s way', await label() === SAID && await js(`(s => s.opacity === '1' && s.pointerEvents === 'none')(getComputedStyle(document.getElementById('share')))`)); await wait(1200); check(n + ': then it goes', !await shared() && await js(`getComputedStyle(document.getElementById('share')).opacity`) === '0'); }
+    if (n === 'landscape') { check(n + ': a sheet that fails when Zen has moved on still saves', await says(SAID, 2500) && (await saved('picture-zen')).ok, await label()); await fits(n + ', saved', W, H); await snap('share-' + n); check(n + ': and it is in nobody\'s way', await js(`(s => s.pointerEvents === 'none')(getComputedStyle(document.getElementById('share')))`)); await wait(3000); check(n + ': then it goes', !await shared() && await js(`getComputedStyle(document.getElementById('share')).opacity`) === '0'); }
   }
 
   // Zen with a computer's hands, and what is kept

@@ -8,6 +8,7 @@ typedef struct { float x0, y0, x1, y1, half, glow, shadow, pad, r, g, b, a; } Hu
 
 typedef struct {
     float cam_x, cam_y, zoom, arena;
+    float pitch;          // degrees above the floor; 0 is the game's own 57
     float shake;          // 0..1
     float time, dt;       // presentation clock
     float flash, ca, dim, hurt, drain, danger;

@@ -354,7 +354,7 @@ const char *render_describe(void) { return R.desc; }
 // ---- camera
 void render_set_view(const View *v) {
     R.v = *v;
-    const float pitch = 57.0f*PI_F/180, fov = 34.0f*PI_F/180;
+    const float pitch = (v->pitch > 0 ? v->pitch : 57.0f)*PI_F/180, fov = 34.0f*PI_F/180;
     float aspect = (float)R.w/(float)R.h, zoom = v->zoom > 0.05f ? v->zoom : 1.0f;
     float height = 44.0f/zoom;
     float min_w = 36.0f/zoom; if (height*aspect < min_w) height = min_w/aspect;     // phones held upright

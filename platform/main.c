@@ -35,7 +35,7 @@ static struct {
     double cpu_ms, frame_ms, game_ms; int frames;
     double fps, fps_t, fps_worst, blast_ms, blast_fps, blast_worst; bool fps_on;     // the counter
     // test hooks
-    const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized, card, perf; int w, h, bench, press_n; float press[16];
+    const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized, card, perf; float look[4]; int w, h, bench, press_n; float press[16];
     FILE *wavf; float peak; double pcm_done; long pcm_n; float wavbuf[8192];
     float web[24];              // written by the page's pointer handlers
     const IntroTimes *times; bool fresh;                             // fresh: a round was started outside swarm_frame, so take exactly one step
@@ -420,6 +420,7 @@ static void draw(int w, int h, float dt, bool to_image) {
     }
     // the number owns the top of the picture during the chain, so the action moves down
     static float lift; lift += ((phase == SWARM_PHASE_CHAIN ? 1 : res ? .5f : 0) - lift)*(1 - expf(-dt*3)); v.cam_y += lift*44/v.zoom*.085f;
+    if (A.look[0] > 0) { v.zoom *= A.look[0]; v.cam_x += A.look[1]*44/v.zoom; v.cam_y += A.look[2]*44/v.zoom; v.pitch = A.look[3]; }
     v.shake = A.hold > 0 ? 0 : jolt*clampf(hd[SWARM_HUD_SHAKE] + .5f*fx.punch, 0, 1); v.time = A.time; v.dt = A.hold > 0 || A.paused ? 0 : dt*clampf(hd[SWARM_HUD_TIME_SCALE], .05f, 1);
     v.flash = A.flash; v.ca = .004f*A.flash + .006f*fx.punch + .02f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.22f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER]*(is_zen() ? .5f : 1) : 0;
     for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == 0) { v.player_x = A.inst[i*10]; v.player_y = A.inst[i*10 + 1]; v.player_on = true; break; }
@@ -466,8 +467,8 @@ static void args(int argc, char **argv) {
         else if (ARG("--at")) { i++; for (const char *p = v; *p && A.at_n < 32;) { A.at[A.at_n++] = strtof(p, (char **)&p); if (*p == ',') p++; else break; } }
         else if (ARG("--seed")) { A.seed = strtoull(v, NULL, 10); A.is_daily = false; A.seeded = true; i++; } else if (ARG("--auto")) A.auto_play = true; else if (ARG("--stage")) { A.stage = atoi(v); i++; } else if (ARG("--zen")) { A.zen = atoi(v); if (A.zen < 1) A.zen = 1; i++; } else if (ARG("--title")) A.title = true;
         else if (ARG("--size")) { if (sscanf(v, "%dx%d", &A.w, &A.h) == 2) A.sized = true; i++; } else if (ARG("--quality")) { A.quality = atoi(v); A.fixed_quality = true; i++; }
-        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true; else if (ARG("--fps")) A.fps_on = true; else if (ARG("--perf")) A.perf = A.offline = true;
-        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--fps] [--perf]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
+        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true; else if (ARG("--look")) { sscanf(v, "%f,%f,%f,%f", &A.look[0], &A.look[1], &A.look[2], &A.look[3]); i++; } else if (ARG("--fps")) A.fps_on = true; else if (ARG("--perf")) A.perf = A.offline = true;
+        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--look ZOOM,X,Y,PITCH] [--fps] [--perf]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
     }
 }
 

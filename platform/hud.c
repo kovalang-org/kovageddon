@@ -218,9 +218,9 @@ int hud_build(HudSeg *o, const HudIn *in) {
 
     static const char *const LOGO = "KOVAGEDDON";
     if (in->card) {                                                  // the picture that links to the page show
-        const float sz = W*.80f/text_width(LOGO, 1), y = H*.085f, off = sz*.028f;
+        const float sz = W*.87f/text_width(LOGO, 1), y = H*.07f, off = sz*.028f;
         text(LOGO, cx - off, y, sz, .5f, .15f, sz*.17f, MAG, .85f); text(LOGO, cx + off, y, sz, .5f, .15f, sz*.17f, CYAN, .85f); text(LOGO, cx, y, sz, .5f, .085f, 0, WHITE, 1);
-        text("ONE BLAST. KILL THEM ALL.", cx, y + sz*1.4f, U*4.2f, .5f, .13f, U*.7f, WHITE, .95f); return n;
+        text("ONE BLAST. KILL THEM ALL.", cx, y + sz*1.36f, U*5.2f, .5f, .15f, U*.7f, WHITE, 1); return n;
     }
     if (in->paused) { pause_screen(in, stage, zen, touch, U); if (in->muted) text("MUTED", U*4, H - U*5.5f, U*1.3f, 0, .13f, 0, DIM, .6f); return n; }
     if (phase == SWARM_PHASE_TITLE) {

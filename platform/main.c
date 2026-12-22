@@ -425,7 +425,7 @@ static void draw(int w, int h, float dt, bool to_image) {
     for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == 0) { v.player_x = A.inst[i*10]; v.player_y = A.inst[i*10 + 1]; v.player_on = true; break; }
     render_resize(w, h, A.quality); render_set_view(&v);
     A.view_w = w; A.view_h = h;
-    HudIn hi = { .w = w, .h = h, .time = A.time, .dt = A.paused ? 0 : dt, .hud = hd, .pick = A.pick, .off = A.off, .kept = A.kept, .card = A.card, .daily = A.daily, .is_daily = A.is_daily, .seed = (int)A.seed, .device = A.device, .in_intro = A.intro > 0, .times = A.times, .intro = A.times->all - A.intro, .intro_foes = A.foes, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .best_average = A.best_average, .new_best = A.new_best,
+    HudIn hi = { .w = w, .h = h, .time = A.time, .dt = A.paused ? 0 : dt, .hud = hd, .pick = A.pick, .off = A.off, .kept = A.kept, .card = A.card, .device = A.device, .in_intro = A.intro > 0, .times = A.times, .intro = A.times->all - A.intro, .intro_foes = A.foes, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .best_average = A.best_average, .new_best = A.new_best,
         .choice = A.choice, .zen_total = A.zen_total, .zen_best = A.zen_best, .safe_left = A.web[21], .safe_top = A.web[22] };
     memcpy(hi.stick, A.web + 9, 16); hi.stick_on = A.web[13] > 0;
     char fps[96] = ""; if (A.fps_on) { int k = snprintf(fps, sizeof fps, "%.0f FPS  WORST %.0f MS  QUALITY %d", A.fps, A.fps_worst, A.quality); if (A.blast_ms > 0) snprintf(fps + k, sizeof fps - (size_t)k, "  BLAST %.0f FPS, WORST %.0f MS", A.blast_fps, A.blast_worst); }

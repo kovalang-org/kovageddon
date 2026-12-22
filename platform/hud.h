@@ -12,7 +12,6 @@ enum { DEVICE_COMPUTER, DEVICE_TOUCH, DEVICE_PAD };   // what the player used la
 typedef struct {
     int w, h; float time, dt;
     const float *hud;           // SWARM_HUD_*
-    int daily; bool is_daily; int seed;
     int device; bool muted, paused;
     const IntroTimes *times; float intro; int intro_foes; bool in_intro;   // seconds into the stage intro, and how many enemies it has shown
     float stick[4]; bool stick_on;      // origin and thumb, pixels

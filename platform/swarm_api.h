@@ -38,7 +38,13 @@ uint64_t swarm_instances(swarm_game *g, float *out, uint64_t out_len);
 
 // HUD state, SWARM_HUD_FLOATS floats, indices below.
 #define SWARM_HUD_FLOATS 24
-#define SWARM_HUD_PHASE        0  // 0 title, 1 playing, 2 game over
+#define SWARM_HUD_PHASE        0  // SWARM_PHASE_*
+#define SWARM_PHASE_TITLE    0
+#define SWARM_PHASE_HERD     1  // playing: one blast in hand
+#define SWARM_PHASE_FAILED   2  // result shown, below the target: START retries the same stage
+#define SWARM_PHASE_CHAIN    3  // the blast is spent, the chain is playing out
+#define SWARM_PHASE_CLEARED  4  // result shown, target met: START goes on
+#define SWARM_PHASE_FINISHED 5  // the last stage is cleared
 #define SWARM_HUD_SCORE        1
 #define SWARM_HUD_BEST         2
 #define SWARM_HUD_CHAIN        3  // current chain count
@@ -47,7 +53,7 @@ uint64_t swarm_instances(swarm_game *g, float *out, uint64_t out_len);
 #define SWARM_HUD_CHARGE       6  // 0..1
 #define SWARM_HUD_HEALTH       7
 #define SWARM_HUD_HEALTH_MAX   8
-#define SWARM_HUD_WAVE         9
+#define SWARM_HUD_WAVE         9  // the stage, from 1
 #define SWARM_HUD_ENEMIES     10
 #define SWARM_HUD_TIME        11
 #define SWARM_HUD_DASH        12  // 0..1, 1 ready
@@ -59,6 +65,9 @@ uint64_t swarm_instances(swarm_game *g, float *out, uint64_t out_len);
 #define SWARM_HUD_FLASH       18  // 0..1 full screen flash
 #define SWARM_HUD_ARENA_R     19  // arena radius, world units
 #define SWARM_HUD_DANGER      20  // 0..1, how close the pack is
+#define SWARM_HUD_PERCENT      21  // 0..100, share of this stage's swarm destroyed
+#define SWARM_HUD_TARGET       22  // 0..100, share needed to clear the stage
+#define SWARM_HUD_TIME_LEFT    23  // seconds until the core goes off by itself
 uint64_t swarm_hud(swarm_game *g, float *out, uint64_t out_len);
 
 // Events since the last call, SWARM_EVENT_FLOATS floats each: kind, x, y, strength 0..1.
@@ -72,6 +81,7 @@ uint64_t swarm_hud(swarm_game *g, float *out, uint64_t out_len);
 #define SWARM_EV_GAME_OVER  7
 #define SWARM_EV_WAVE       8
 #define SWARM_EV_START      9
+#define SWARM_EV_RESULT    10   // strength is the share destroyed; the chain has ended
 uint64_t swarm_events(swarm_game *g, float *out, uint64_t out_len);
 
 // The world's hash, for checking that desktop and web play out the same.

@@ -46,7 +46,7 @@ var $ = function (id) { return document.getElementById(id); };
 // Test hooks: every query parameter becomes the command-line flag of the same name (?seed=7&stage=2&auto&at=9).
 var args = []; new URLSearchParams(location.search).forEach(function (v, k) {
   if (['seed', 'stage', 'zen', 'at', 'size', 'quality', 'bench'].includes(k) && /^[\d.,x]+$/.test(v)) args.push('--' + k, v);
-  else if (['auto', 'title', 'touch', 'pad', 'no-intro'].includes(k)) args.push('--' + k);
+  else if (['auto', 'title', 'touch', 'pad', 'no-intro', 'fps'].includes(k)) args.push('--' + k);
 });
 function fail(text) { $('load').classList.remove('done'); $('bar').style.display = 'none'; $('msg').textContent = text; }
 var Module = {

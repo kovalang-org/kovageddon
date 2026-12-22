@@ -1,0 +1,242 @@
+// The Swarm simulation: a fixed 60 Hz world behind the C boundary of platform/swarm_api.h.
+
+import std::math
+import std::ptr
+
+const STEP: f32 = 1.0 / 60.0
+const STEP_MICROS: u64 = 16667
+const ARENA_R: f32 = 80.0
+
+const BTN_FIRE: u32 = 1
+const BTN_DASH: u32 = 2
+const BTN_START: u32 = 4
+const BTN_AUTO: u32 = 8
+
+struct Enemy {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    fuse: i32,
+}
+
+struct Event {
+    kind: f32,
+    x: f32,
+    y: f32,
+    strength: f32,
+}
+
+pub struct Game {
+    rng: Rng,
+    phase: u32,
+    tick: u64,
+    owed: u64,
+    held: u32,
+    px: f32,
+    py: f32,
+    charge: f32,
+    health: f32,
+    chain: u32,
+    score: f64,
+    enemies: List<Enemy>,
+    events: List<Event>,
+}
+
+pub export fn swarm_new(seed: u64) Game {
+    return Game{
+        rng: Rng.new(seed),
+        phase: 0,
+        tick: 0,
+        owed: 0,
+        held: 0,
+        px: 0.0,
+        py: 0.0,
+        charge: 0.0,
+        health: 4.0,
+        chain: 0,
+        score: 0.0,
+        enemies: List<Enemy>.new(),
+        events: List<Event>.new(),
+    }
+}
+
+pub export fn swarm_free(g: own ?Game) {}
+
+fn (g: mut Game)->emit(kind: f32, x: f32, y: f32, strength: f32) {
+    if g.events.len() < 256 {
+        g.events->push(Event{ kind: kind, x: x, y: y, strength: strength })
+    }
+}
+
+pub export fn swarm_frame(
+    g: mut Game,
+    dt: f32,
+    move_x: f32,
+    move_y: f32,
+    _: f32,
+    _: f32,
+    buttons: u32,
+) {
+    if (buttons & BTN_START) != 0 && g.phase != 1 {
+        g.phase = 1
+        g.enemies->clear()
+        g.health = 4.0
+        g.score = 0.0
+        g->emit(9.0, 0.0, 0.0, 1.0)
+    }
+    if math::is_finite(dt) && dt > 0.0 {
+        g.owed += u64(math::min(dt, 0.1) * 1000000.0 + 0.5)
+    }
+    for g.owed >= STEP_MICROS {
+        g.owed -= STEP_MICROS
+        if (buttons & BTN_AUTO) != 0 {
+            let a: f64 = f64(g.tick) * 0.02
+            let fire: u32 = u32(g.tick % 150 > 70)
+            g->step(f32(math::cos(a)), f32(math::sin(a)), fire)
+        } else {
+            g->step(move_x, move_y, buttons)
+        }
+    }
+}
+
+fn (g: mut Game)->step(move_x: f32, move_y: f32, buttons: u32) {
+    g.tick += 1
+    let speed: f32
+    if (buttons & BTN_FIRE) != 0 {
+        speed = 8.0
+        g.charge = math::min(g.charge + STEP, 1.0)
+    } else {
+        speed = 15.0
+    }
+    if (buttons & BTN_DASH) != 0 && g.tick % 60 == 0 {
+        g.px += move_x * 6.0
+        g.py += move_y * 6.0
+        g->emit(4.0, g.px, g.py, 1.0)
+    }
+    g.px = math::clamp(g.px + move_x * speed * STEP, -60.0, 60.0)
+    g.py = math::clamp(g.py + move_y * speed * STEP, -60.0, 60.0)
+    if (buttons & BTN_FIRE) == 0 && g.charge > 0.0 {
+        let r: f32 = 4.0 + 8.0 * g.charge
+        var i: usize = 0
+        g.chain = 0
+        for i < g.enemies.len() {
+            let e: Enemy = g.enemies[i]
+            if (e.x - g.px) * (e.x - g.px) + (e.y - g.py) * (e.y - g.py) < r * r {
+                g.chain += 1
+                g.score += 10.0
+                g->emit(1.0, e.x, e.y, 0.5)
+                g.enemies->swap(i, g.enemies.len() - 1)
+                g.enemies->pop()
+            } else {
+                i += 1
+            }
+        }
+        g->emit(2.0, g.px, g.py, g.charge)
+        g.charge = 0.0
+    }
+    if g.enemies.len() < 2000 && g.rng->below(4) == 0 {
+        let a: f64 = f64(g.rng->range(0.0, 6.2831855))
+        g.enemies->push(
+            Enemy{
+                x: ARENA_R * f32(math::cos(a)),
+                y: ARENA_R * f32(math::sin(a)),
+                vx: 0.0,
+                vy: 0.0,
+                fuse: 0,
+            },
+        )
+    }
+    for e in mut g.enemies {
+        let dx: f32 = g.px - e.x
+        let dy: f32 = g.py - e.y
+        let d: f32 = math::sqrt(dx * dx + dy * dy) + 0.001
+        e.vx += (dx / d * 10.0 - e.vx) * 0.05
+        e.vy += (dy / d * 10.0 - e.vy) * 0.05
+        e.x += e.vx * STEP
+        e.y += e.vy * STEP
+    }
+}
+
+fn put(out: Ptr<f32>, at: u64, row: []f32) {
+    ptr::copy(ptr::add(out, usize(at)), row)
+}
+
+pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
+    if out == null {
+        return 0
+    }
+    var n: u64 = 0
+    if out_len >= 10 {
+        put(out, 0, [g.px, g.py, 0.6, 0.0, 0.8, 0.0, 0.4, 1.0, 1.0, 1.0])
+        n = 10
+    }
+    for e in g.enemies {
+        if out_len - n < 10 {
+            break
+        }
+        let angle: f32 = f32(math::atan2(f64(e.vy), f64(e.vx)))
+        put(out, n, [e.x, e.y, 0.5, angle, 0.5, 1.0, 1.0, 0.1, 0.6, 0.6])
+        n += 10
+    }
+    return n
+}
+
+pub export fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
+    if out == null {
+        return 0
+    }
+    var h = [24]f32.filled(0.0)
+    h[0] = f32(g.phase)
+    h[1] = f32(g.score)
+    h[3] = f32(g.chain)
+    h[5] = 1.0
+    h[6] = g.charge
+    h[7] = g.health
+    h[8] = 4.0
+    h[9] = 1.0
+    h[10] = f32(g.enemies.len())
+    h[11] = f32(g.tick) * STEP
+    h[12] = 1.0
+    h[13] = g.px
+    h[14] = g.py
+    h[15] = 1.0
+    h[17] = 1.0
+    h[19] = ARENA_R
+    let n: u64 = math::min(out_len, 24)
+    put(out, 0, h[..<usize(n)])
+    return n
+}
+
+pub export fn swarm_events(g: mut Game, out: ?Ptr<f32>, out_len: u64) u64 {
+    if out == null {
+        return 0
+    }
+    var n: u64 = 0
+    for e in g.events {
+        if out_len - n < 4 {
+            break
+        }
+        put(out, n, [e.kind, e.x, e.y, e.strength])
+        n += 4
+    }
+    g.events->clear()
+    return n
+}
+
+pub export fn swarm_hash(g: Game) u64 {
+    var h: u64 = 0xcbf29ce484222325
+    h = mix(h, g.tick)
+    h = mix(h, u64(f32.to_bits(g.px)))
+    h = mix(h, u64(f32.to_bits(g.py)))
+    for e in g.enemies {
+        h = mix(h, u64(f32.to_bits(e.x)))
+        h = mix(h, u64(f32.to_bits(e.y)))
+    }
+    return h
+}
+
+fn mix(h: u64, v: u64) u64 {
+    let x: u64 = (h ^ v) *% 0x9e3779b97f4a7c15
+    return x ^ (x >> 29)
+}

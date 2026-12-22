@@ -1,0 +1,33 @@
+import std::math
+
+// PCG32: small, seeded, and the same bits on every target.
+struct Rng {
+    state: u64,
+}
+
+fn Rng.new(seed: u64) Rng {
+    var r = Rng{ state: seed +% 0x9e3779b97f4a7c15 }
+    r->next()
+    r->next()
+    return r
+}
+
+fn (r: mut Rng)->next() u32 {
+    let old: u64 = r.state
+    r.state = old *% 6364136223846793005 +% 1442695040888963407
+    let mixed: u32 = u32.wrap(((old >> 18) ^ old) >> 27)
+    return math::rotate_right(mixed, u32(old >> 59))
+}
+
+// 0 up to but not including 1.
+fn (r: mut Rng)->unit() f32 {
+    return f32(r->next() >> 8) * (1.0 / 16777216.0)
+}
+
+fn (r: mut Rng)->range(lo: f32, hi: f32) f32 {
+    return lo + (hi - lo) * r->unit()
+}
+
+fn (r: mut Rng)->below(n: u32) u32 {
+    return r->next() % n
+}

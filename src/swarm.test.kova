@@ -1,0 +1,14 @@
+import std::ptr
+import std::testing
+
+test "smoke" {
+    var g: Game = swarm_new(1)
+    swarm_frame(mut g, 0.016, 0.0, 0.0, 0.0, 0.0, 4)
+    for _ in 0..<600 {
+        swarm_frame(mut g, 0.0167, 0.5, 0.0, 0.0, 0.0, 1)
+    }
+    var out = List<f32>.filled(100, 0.0)
+    testing::expect(swarm_instances(g, ptr::of(mut out[0]), 95) == 90)
+    testing::expect(swarm_hud(g, ptr::of(mut out[0]), 24) == 24)
+    testing::expect(out[10] == 0.0 || out[10] > 0.0)
+}

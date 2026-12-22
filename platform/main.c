@@ -25,7 +25,7 @@
 #define HOLD 0.075f             // the breath between letting go and the burst
 
 static struct {
-    swarm_game *game; uint64_t seed; int daily; bool is_daily;
+    swarm_game *game; uint64_t seed;
     float inst[MAX_INST*SWARM_INSTANCE_FLOATS], draw[(MAX_INST + 8000)*INST], ev[MAX_EV*SWARM_EVENT_FLOATS], held[MAX_EV*SWARM_EVENT_FLOATS], hud[SWARM_HUD_FLOATS];
     int inst_n, draw_n, held_n; HudSeg segs[HUD_MAX_SEGS]; int seg_n;
     float time, hold, drain, flash, flash_gap; int phase; float phase_t;
@@ -482,7 +482,7 @@ static void args(int argc, char **argv) {
         #define ARG(s) (!strcmp(a, s))
         if (ARG("--shot")) { A.shot = v; i++; A.offline = true; } else if (ARG("--frames")) { A.frames_dir = v; i++; A.offline = true; } else if (ARG("--result")) { A.result = v; i++; A.offline = true; } else if (ARG("--wav")) { A.wav = v; i++; A.offline = true; }
         else if (ARG("--at")) { i++; for (const char *p = v; *p && A.at_n < 32;) { A.at[A.at_n++] = strtof(p, (char **)&p); if (*p == ',') p++; else break; } }
-        else if (ARG("--seed")) { A.seed = strtoull(v, NULL, 10); A.is_daily = false; A.seeded = true; i++; } else if (ARG("--auto")) A.auto_play = true; else if (ARG("--stage")) { A.stage = atoi(v); i++; } else if (ARG("--zen")) { A.zen = atoi(v); if (A.zen < 1) A.zen = 1; i++; } else if (ARG("--title")) A.title = true;
+        else if (ARG("--seed")) { A.seed = strtoull(v, NULL, 10); A.seeded = true; i++; } else if (ARG("--auto")) A.auto_play = true; else if (ARG("--stage")) { A.stage = atoi(v); i++; } else if (ARG("--zen")) { A.zen = atoi(v); if (A.zen < 1) A.zen = 1; i++; } else if (ARG("--title")) A.title = true;
         else if (ARG("--size")) { if (sscanf(v, "%dx%d", &A.w, &A.h) == 2) A.sized = true; i++; } else if (ARG("--quality")) { A.quality = atoi(v); A.fixed_quality = true; i++; }
         else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true; else if (ARG("--look")) { sscanf(v, "%f,%f,%f,%f", &A.look[0], &A.look[1], &A.look[2], &A.look[3]); i++; } else if (ARG("--fps")) A.fps_on = true; else if (ARG("--perf")) A.perf = A.offline = true;
         else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--look ZOOM,X,Y,PITCH] [--fps] [--perf]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n      [--result FILE [--at SECONDS]]   the picture SHARE RESULT makes, of the first result (after SECONDS)\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
@@ -591,7 +591,7 @@ EM_JS(void, web_stats, (double fps, double ms, double cpu, double game, int n, c
     window.swarmStats = { fps, frameMs: ms, cpuMs: cpu, gameMs: game, instances: n, hash: UTF8ToString(hash), renderer: UTF8ToString(desc), time, phase, stage, percent: pct, ready: !!ready, quality, ship: [sx, sy], intro, timeLeft: left, charge, dash, device: ['computer', 'touch', 'gamepad'][device],
         mode: x[m] ? 'zen' : 'stages', kills: x[m+1], zenTotal: x[m+2], zenBest: x[m+3], palette: x[m+4], style: x[m+5], average: x[m+6], nextIn: x[m+7], choice: x[m+8], swarm: x[m+9], health: x[m+10], paused: !!x[m+11], pick: x[m+12], off: ['music', 'sound', 'shake'].filter((_, i) => x[m+13] >> i & 1) };
 });
-EM_JS(void, web_phase, (int phase, int stage, double pct, int daily, int zen, double average, double total, double best), { if (window.swarmPhase) window.swarmPhase(phase, stage, pct, daily, zen, average, total, best); });
+EM_JS(void, web_phase, (int phase, int stage, double pct, int zen, double average, double total, double best), { if (window.swarmPhase) window.swarmPhase(phase, stage, pct, zen, average, total, best); });
 static void web_frame(void) {
     static double last, start, done; static bool frozen; static int shown = -1; double t = emscripten_get_now(); int w, h;
     if (last == 0) { last = start = t; EM_ASM({ if (window.swarmReady) window.swarmReady(); }); }
@@ -606,15 +606,17 @@ static void web_frame(void) {
     double cpu = emscripten_get_now() - t; A.cpu_ms += (cpu - A.cpu_ms)*.05; A.frame_ms += (ms - A.frame_ms)*.05; A.frames++; done = t - start; (void)done;
     int phase = (int)A.hud[SWARM_HUD_PHASE];
     HudBox b = hud_corner(w, h, A.web[21], A.web[22]); bool way = hud_corner_shown(phase, is_zen(), A.intro > 0, A.paused); A.web[17] = b.x + b.w*.5f; A.web[18] = b.y + b.h*.5f; A.web[19] = way ? b.w*.66f : 0;   // a finger needs more room than an arrow
-    if (phase != shown) { shown = phase; web_phase(phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], A.is_daily ? A.daily : 0, is_zen(), A.hud[SWARM_HUD_AVERAGE], A.zen_total, A.zen_best); }
+    if (phase != shown) { shown = phase; web_phase(phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], is_zen(), A.hud[SWARM_HUD_AVERAGE], A.zen_total, A.zen_best); }
     if (A.frames%5 == 0 || frozen) { double more[14] = { is_zen(), A.hud[SWARM_HUD_ZEN_KILLS], A.zen_total, A.zen_best, A.hud[SWARM_HUD_PALETTE], A.hud[SWARM_HUD_STYLE], A.hud[SWARM_HUD_AVERAGE], A.hud[SWARM_HUD_NEXT_IN], A.choice, A.hud[SWARM_HUD_SWARM], A.hud[SWARM_HUD_HEALTH], A.paused, A.pick, A.off }; char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.game_ms, A.draw_n, hs, render_describe(), A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality, A.ship_x, A.ship_y, A.intro, A.hud[SWARM_HUD_TIME_LEFT], A.hud[SWARM_HUD_CHARGE], A.hud[SWARM_HUD_DASH], A.device, more); }
     if (!stepped) { adapt(ms); PollInputEvents(); }
 }
 #endif
 
+// The eight stages are the same for everybody, always, so that scores can be compared. Zen is the mode that changes.
+#define CHALLENGE 142           // the bot clears all eight on it
+
 int main(int argc, char **argv) {
-    // Everybody gets the same swarm on the same UTC day. Number 1 is 22 December 2026.
-    long day = (long)(time(NULL)/86400); A.daily = (int)(day - 20809); if (A.daily < 1) A.daily = 1; A.is_daily = true; A.seed = (uint64_t)A.daily;
+    A.seed = CHALLENGE;
     A.w = 1280; A.h = 720; A.phase = -1; args(argc, argv);
 #ifndef __EMSCRIPTEN__
     if (A.bench) A.offline = true;

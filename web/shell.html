@@ -57,10 +57,10 @@ var Module = {
 };
 window.swarmReady = function () { $('load').classList.add('done'); $('canvas').focus(); };
 (function () {
-  var now = { phase: 0, stage: 1, percent: 0, daily: 0, zen: 0, average: 0, total: 0, best: 0 }, share = $('share'), LABEL = share.textContent, said = 0;
+  var now = { phase: 0, stage: 1, percent: 0, zen: 0, average: 0, total: 0, best: 0 }, share = $('share'), LABEL = share.textContent, said = 0;
   var file = null, asked = 0, turn = 0, BIG = 1.5e6;   // the picture of this result, as soon as there is one; asked: pressed before that; turn: counts the results
-  window.swarmPhase = function (phase, stage, percent, daily, zen, average, total, best) {
-    now = { phase: phase, stage: stage, percent: percent, daily: daily, zen: zen, average: average, total: total, best: best }; file = null; turn++;
+  window.swarmPhase = function (phase, stage, percent, zen, average, total, best) {
+    now = { phase: phase, stage: stage, percent: percent, zen: zen, average: average, total: total, best: best }; file = null; turn++;
     badge();
     share.classList.remove('on'); if (asked) sorry(); else if (said) say(share.textContent, 1000);   // the next swarm came at once: the answer is still read
     if (phase === 1) worker();
@@ -107,7 +107,7 @@ window.swarmReady = function () { $('load').classList.add('done'); $('canvas').f
     return 'Kovageddon: ' + (now.average > 0 ? '8/8, ' + now.average.toFixed(1) + '% average' : 'stage ' + now.stage + ', ' + now.percent.toFixed(1) + '% with one blast');
   }
   window.swarmShareText = text;
-  function url() { return location.origin + location.pathname + (now.daily || now.zen ? '' : location.search); }
+  function url() { return location.origin + location.pathname; }
   function download(f) {
     try {
       var a = document.createElement('a'), link = URL.createObjectURL(f); a.href = link; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();

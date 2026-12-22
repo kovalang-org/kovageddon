@@ -62,13 +62,14 @@ static bool save_read(Save *v) {
 }
 static bool save_write(const Save *v) { double d[5] = { v->stage*1000.0 + v->pct, v->average, v->zen, v->zen_best, v->off }; return web_store(d); }
 #else
-// macOS: ~/Library/Application Support/Swarm. Windows: %APPDATA%/Swarm. Elsewhere $XDG_DATA_HOME or ~/.local/share.
+// macOS: ~/Library/Application Support/Kovageddon. Windows: %APPDATA%/Kovageddon. Elsewhere $XDG_DATA_HOME or ~/.local/share.
+// The file and the page's keys keep the name the game had at first, so that no score is lost.
 static const char *save_path(const char *end) {
     static char p[1024]; const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME"); if (!h) h = "."; (void)x;
 #if defined(__APPLE__)
-    snprintf(p, sizeof p, "%s/Library/Application Support/Swarm", h); mkdir(p, 0755); snprintf(p, sizeof p, "%s/Library/Application Support/Swarm/swarm-best%s", h, end);
+    snprintf(p, sizeof p, "%s/Library/Application Support/Kovageddon", h); mkdir(p, 0755); snprintf(p, sizeof p, "%s/Library/Application Support/Kovageddon/swarm-best%s", h, end);
 #elif defined(_WIN32)
-    x = getenv("APPDATA"); snprintf(p, sizeof p, "%s/Swarm", x ? x : "."); mkdir(p); snprintf(p, sizeof p, "%s/Swarm/swarm-best%s", x ? x : ".", end);
+    x = getenv("APPDATA"); snprintf(p, sizeof p, "%s/Kovageddon", x ? x : "."); mkdir(p); snprintf(p, sizeof p, "%s/Kovageddon/swarm-best%s", x ? x : ".", end);
 #else
     if (x && *x) snprintf(p, sizeof p, "%s/swarm-best%s", x, end); else snprintf(p, sizeof p, "%s/.local/share/swarm-best%s", h, end);
 #endif
@@ -130,6 +131,9 @@ static void pause_set(bool on) {
     if (on == A.paused) return;
     // To the game, letting go of a charge fires it. So a charge outlives the pause: it is held for the player until the next press takes it over.
     if (on) { A.pick = 0; A.corner_t = 0; A.kept = (A.sent & SWARM_BTN_FIRE) != 0; } else A.fire_lock = A.dash_lock = true;
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ if (window.swarmPaused) window.swarmPaused($0); }, on);
+#endif
     A.paused = on; A.hidden &= on; sound_set(); if (on) audio_state(0, 0, 0, 0);   // the title's quieter music, so that its switch is heard
 }
 // Out of sight, a round that is being played waits. A result does not need to, but what follows it does.
@@ -569,7 +573,7 @@ int main(int argc, char **argv) {
 #else
     SetTraceLogLevel(LOG_WARNING);
 #endif
-    InitWindow(A.offline ? 64 : A.w, A.offline ? 64 : A.h, "Swarm"); SetExitKey(KEY_NULL);
+    InitWindow(A.offline ? 64 : A.w, A.offline ? 64 : A.h, "Kovageddon"); SetExitKey(KEY_NULL);
     if (!IsWindowReady() || !render_init()) { fprintf(stderr, "swarm: no usable OpenGL 3.3 / WebGL2 context\n"); return 1; }
     audio_init(); fx_reset((uint32_t)A.seed + 1); A.times = &INTRO_STAGE;
 #ifdef __EMSCRIPTEN__

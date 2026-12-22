@@ -219,8 +219,8 @@ int hud_build(HudSeg *o, const HudIn *in) {
     if (in->paused) { pause_screen(in, stage, zen, touch, gamepad, U); if (in->muted) text("MUTED", U*4, H - U*5.5f, U*1.3f, 0, .13f, 0, DIM, .6f); return n; }
     if (phase == SWARM_PHASE_TITLE) {
         bool flat = !tall && H < 520;                                // a phone on its side: every line counts
-        float sz = fminf(H*(flat ? .17f : .19f), W*.115f), y = H*(tall ? .13f : flat ? .125f : .13f), g = sinf(in->time*1.3f)*.5f + .5f, off = sz*(.022f + .012f*g);
-        text("SWARM", cx - off, y, sz*1.0f, .5f, .15f, sz*.17f, MAG, .85f); text("SWARM", cx + off, y, sz, .5f, .15f, sz*.17f, CYAN, .85f); text("SWARM", cx, y, sz, .5f, .085f, 0, WHITE, 1);
+        static const char *const LOGO = "KOVAGEDDON"; float sz = fminf(H*(flat ? .17f : .19f), W*(tall ? .90f : .72f)/text_width(LOGO, 1)), y = H*(tall ? .13f : flat ? .125f : .13f), g = sinf(in->time*1.3f)*.5f + .5f, off = sz*(.022f + .012f*g);
+        text(LOGO, cx - off, y, sz*1.0f, .5f, .15f, sz*.17f, MAG, .85f); text(LOGO, cx + off, y, sz, .5f, .15f, sz*.17f, CYAN, .85f); text(LOGO, cx, y, sz, .5f, .085f, 0, WHITE, 1);
         text("ONE BLAST. TAKE THEM ALL.", cx, y + sz*1.45f, U*2.5f, .5f, .13f, U*.7f, WHITE, .95f);
         HudBox at[5]; hud_choices(in->w, in->h, false, at); float top = y + sz*1.45f + U*6, room = at[0].y - U*(touch ? 5 : 3) - top;
         float gh = fminf(room, tall && touch ? W*.95f : H*.34f); guide_draw(in->device, cx, top + (room - gh)*.5f, W*.94f, gh, tall, in->time);

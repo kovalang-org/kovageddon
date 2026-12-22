@@ -1,9 +1,18 @@
 // One layer of an explosion. glow carries its age 0..1: white-hot for the first frames, then the chain's
-// colour, then torn apart by noise into dark smoke-like wisps.
+// colour, then torn apart by noise into dark smoke-like wisps. NOISE: writes the table the noise is read from, once.
 uniform mat4 u_vp;
 uniform vec3 u_right, u_up, u_eye;
 uniform float u_gain;
+#ifdef NOISE
 #ifdef VERT
+layout(location=0) in vec2 a_pos;
+void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }
+#else
+out vec4 o_col;
+float h2(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+void main(){ vec2 i = floor(gl_FragCoord.xy); o_col = vec4(h2(i - 256.0*step(208.0, i))); }    // covers -48..207, all the fire asks for
+#endif
+#elif defined(VERT)
 layout(location=0) in vec2 a_pos;
 layout(location=3) in vec4 i_a;  // x y z seed
 layout(location=4) in vec4 i_b;
@@ -19,9 +28,8 @@ void main(){
 #else
 in vec2 v_p; in vec3 v_col; in float v_t, v_seed, v_str;
 out vec4 o_col;
-float h2(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
-float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
-  return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y); }
+uniform sampler2D u_noise;
+float vn(vec2 p){ vec2 i = floor(p), f = p - i; return textureLod(u_noise, (i + f*f*(3.0 - 2.0*f) + 0.5)/256.0, 0.0).r; }
 void main(){
   float r = length(v_p); if (r > 1.25) discard;
   vec2 q = v_p/(r + 0.35)*(r*2.2 - v_t*1.6) + v_seed*17.0;         // noise streams outwards

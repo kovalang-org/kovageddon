@@ -1,8 +1,12 @@
-// Full-screen passes; the mode is chosen when compiling: DOWN, UP, FADE or FINAL.
+// Full-screen passes; the mode is chosen when compiling: DOWN (FIRST: the first of them), UP, FADE, SKY or FINAL.
 #ifdef VERT
 layout(location=0) in vec2 a_pos;
 out vec2 v_uv;
-void main(){ v_uv = a_pos*0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }
+void main(){ v_uv = a_pos*0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0);
+#ifdef SKY
+  gl_Position.z = 1.0;            // behind everything
+#endif
+}
 #else
 in vec2 v_uv;
 out vec4 o_col;
@@ -10,22 +14,32 @@ uniform sampler2D u_tex;
 uniform vec2 u_texel;
 uniform float u_k;
 #ifdef DOWN
-vec3 s(float x, float y){ vec3 c = min(texture(u_tex, v_uv + vec2(x, y)*u_texel).rgb, vec3(16.0)); float m = max(c.r, max(c.g, c.b)); return c*mix(1.0, smoothstep(0.10, 1.1, m), u_k); }   // the first level keeps only what is bright
-float kw(vec3 c){ return 1.0/(1.0 + u_k*max(c.r, max(c.g, c.b))); }
-void main(){  // 13 taps in five overlapping boxes; the first level weighs down single hot pixels
+#ifdef FIRST
+vec3 s(float x, float y){ vec3 c = min(texture(u_tex, v_uv + vec2(x, y)*u_texel).rgb, vec3(16.0)); return c*smoothstep(0.10, 1.1, max(c.r, max(c.g, c.b))); }   // keeps only what is bright
+float kw(vec3 c){ return 1.0/(1.0 + max(c.r, max(c.g, c.b))); }
+void main(){  // from full size to half: four taps of 2x2 see every pixel, the levels below do the smoothing; single hot pixels weigh less
+  vec3 j=s(-1.,1.),k=s(1.,1.),l=s(-1.,-1.),m=s(1.,-1.);
+  float a=kw(j),b=kw(k),c=kw(l),d=kw(m); o_col = vec4((j*a+k*b+l*c+m*d)/(a+b+c+d), 1.0);
+}
+#else
+vec3 s(float x, float y){ return texture(u_tex, v_uv + vec2(x, y)*u_texel).rgb; }
+void main(){  // 13 taps in five overlapping boxes
   vec3 a=s(-2.,2.),b=s(0.,2.),c=s(2.,2.),d=s(-2.,0.),e=s(0.,0.),f=s(2.,0.),g=s(-2.,-2.),h=s(0.,-2.),i=s(2.,-2.);
   vec3 j=s(-1.,1.),k=s(1.,1.),l=s(-1.,-1.),m=s(1.,-1.);
   vec3 q0=(j+k+l+m)*.25,q1=(a+b+d+e)*.25,q2=(b+c+e+f)*.25,q3=(d+e+g+h)*.25,q4=(e+f+h+i)*.25;
-  float w0=.5*kw(q0),w1=.125*kw(q1),w2=.125*kw(q2),w3=.125*kw(q3),w4=.125*kw(q4);
-  o_col = vec4((q0*w0+q1*w1+q2*w2+q3*w3+q4*w4)/(w0+w1+w2+w3+w4), 1.0);
+  o_col = vec4(q0*.5 + (q1+q2+q3+q4)*.125, 1.0);
 }
+#endif
 #endif
 #ifdef UP
 vec3 s(float x, float y){ return texture(u_tex, v_uv + vec2(x, y)*u_texel).rgb; }
-void main(){
-  vec3 c = s(0.,0.)*4. + (s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*2. + s(-1.,-1.)+s(1.,-1.)+s(-1.,1.)+s(1.,1.);
-  o_col = vec4(c/16.0, u_k);
+void main(){  // a soft 3x3 tent; between the texels, four taps are as good as nine
+  const float o = 0.7071; o_col = vec4((s(-o,-o) + s(o,-o) + s(-o,o) + s(o,o))*0.25, u_k);
 }
+#endif
+#ifdef SKY
+uniform vec3 u_sky;
+void main(){ o_col = vec4(u_sky, 1.0); }
 #endif
 #ifdef FADE
 void main(){ o_col = vec4(0.0, 0.0, 0.0, u_k); }
@@ -49,7 +63,7 @@ void main(){
   }
   vec2 o = q*(r2*u_ca + 0.0008*min(lens, 1.0));
   vec3 c = hdr(uv);
-  if (u_ca + lens > 0.0005) c = vec3(hdr(uv + o).r, c.g, hdr(uv - o).b);
+  if (max(abs(o.x), abs(o.y))*float(textureSize(u_tex, 0).x) > 0.2) c = vec3(hdr(uv + o).r, c.g, hdr(uv - o).b);
   c *= 1.0 + 0.45*u_flash;
   c *= 1.0 - smoothstep(0.10, 0.85, r2)*0.72;                       // vignette
   float y = dot(c, vec3(0.2126, 0.7152, 0.0722));

@@ -30,6 +30,6 @@ void render_reset_trails(void);
 unsigned char *render_read_rgba(void);   // free with free(); rows top to bottom
 const char *render_describe(void);
 enum { PASSES = 10 };
-#define PASS_NAMES "maps", "floor", "mirror", "rings+tails", "swarm", "embers", "fire", "dust+resolve", "bloom", "final"
+#define PASS_NAMES "maps", "swarm", "floor", "mirror", "rings+tails", "embers", "resolve", "fire+dust", "bloom", "final"
 extern double render_ms[PASSES]; extern bool render_timed; void render_timing(void);   // GPU time of the last frame, desktop only
 #endif

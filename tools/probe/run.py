@@ -37,7 +37,7 @@ def main():
                 args = [] if case == 'digest' else [case]
                 a = result([native / 'probe', *args])
                 b = result([node, wasm / 'probe.js', *args])
-                good = a == b and a[0] == bool(args) and len(a[2]) == len(args)
+                good = a == b and a[0] == bool(args) and ('done' in a[1]) != bool(args) and len(a[2]) == len(args)
                 good = good and seen.setdefault(case, a) == a
                 failures += not good
                 print(f'{"PASS" if good else "FAIL"} {mode} {case} {" ".join(a[2])}')

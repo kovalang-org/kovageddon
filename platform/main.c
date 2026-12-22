@@ -33,6 +33,7 @@ static struct {
     float intro, wide, wide_from, tick; bool no_intro; int foes; float rank[MAX_INST]; bool growing[MAX_INST];   // intro: seconds left; wide: 1 when all of the arena is in view
     int quality, best_stage, view_w, view_h; float best_pct; bool new_best, fixed_quality;
     double cpu_ms, frame_ms, game_ms; int frames;
+    double fps, fps_t, fps_worst, blast_ms, blast_fps, blast_worst; bool fps_on;     // the counter
     // test hooks
     const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized, card, perf; int w, h, bench, press_n; float press[16];
     FILE *wavf; float peak; double pcm_done; long pcm_n; float wavbuf[8192];
@@ -192,7 +193,8 @@ static Input read_input(float px, float py, float dt) {
         steer_keys(sx, sy, dt); sx = A.key_x; sy = A.key_y;
         fire = IsKeyDown(KEY_SPACE); dash = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
         go = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_R);
-        for (int k; (k = GetKeyPressed()) != 0; ) if (k != KEY_M && k != KEY_P && k != KEY_ESCAPE && k != KEY_F11) { in.press = true; A.device = DEVICE_COMPUTER; }
+        for (int k; (k = GetKeyPressed()) != 0; ) if (k != KEY_M && k != KEY_F && k != KEY_P && k != KEY_ESCAPE && k != KEY_F11) { in.press = true; A.device = DEVICE_COMPUTER; }
+        if (IsKeyPressed(KEY_F)) A.fps_on = !A.fps_on;
         if (IsKeyPressed(KEY_M)) { A.muted = !A.muted; sound_set(); }
         stop = IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE);
         bool pads = false;
@@ -426,24 +428,34 @@ static void draw(int w, int h, float dt, bool to_image) {
     HudIn hi = { .w = w, .h = h, .time = A.time, .dt = A.paused ? 0 : dt, .hud = hd, .pick = A.pick, .off = A.off, .kept = A.kept, .card = A.card, .daily = A.daily, .is_daily = A.is_daily, .seed = (int)A.seed, .device = A.device, .in_intro = A.intro > 0, .times = A.times, .intro = A.times->all - A.intro, .intro_foes = A.foes, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .best_average = A.best_average, .new_best = A.new_best,
         .choice = A.choice, .zen_total = A.zen_total, .zen_best = A.zen_best, .safe_left = A.web[21], .safe_top = A.web[22] };
     memcpy(hi.stick, A.web + 9, 16); hi.stick_on = A.web[13] > 0;
-    A.seg_n = A.bench ? 0 : hud_build(A.segs, &hi);
+    char fps[96] = ""; if (A.fps_on) { int k = snprintf(fps, sizeof fps, "%.0f FPS  WORST %.0f MS  QUALITY %d", A.fps, A.fps_worst, A.quality); if (A.blast_ms > 0) snprintf(fps + k, sizeof fps - (size_t)k, "  BLAST %.0f FPS, WORST %.0f MS", A.blast_fps, A.blast_worst); }
+    hi.fps = fps; A.seg_n = A.bench ? 0 : hud_build(A.segs, &hi);
     if (!A.bench && hud_target_passed()) { audio_play(SND_TARGET, .75f, 1, 0, 0); fx.punch = fmaxf(fx.punch, .45f); }
     render_frame(A.draw, A.draw_n, A.segs, A.seg_n, to_image);
 }
 
-// Once a second: when frames run long, drop one level of effects. If two drops bring nothing, the limit is not the
-// drawing (a 50 Hz screen, a slow game step): go back to where it helped and stop trying.
+// When frames miss the screen's own rate, drop a level of effects within a fraction of a second. A chain costs more than the rest, so it has
+// a level of its own, remembered for the next one; the change then hides in the flash. Up to 120 Hz is worth anti-aliasing and reflections
+// (levels 1 and 2), but a smaller picture only 60. If two drops bring nothing, the limit is not the drawing: go back and stop trying.
+#define SHARP 2
 static void adapt(double ms) {
-    static double sum, before; static int n, settle = 60, useless; static bool stop;
-    if (A.fixed_quality || stop || ms > 250) return;
+    static double sum, before, budget = 1000/60.0, low = 1e9; static int n, settle = 60, useless, level[2], was; static bool stop;
+    const bool chain = (int)A.hud[SWARM_HUD_PHASE] == SWARM_PHASE_CHAIN;
+    static double worst, slow; static int frames, over; A.fps_t += ms;       // what the counter shows, twice a second
+    worst = fmax(worst, ms); frames++; if (A.fps_t >= 500) { A.fps = 1000*frames/A.fps_t; A.fps_worst = worst; A.fps_t = worst = frames = 0; }
+    if (chain) { if (!over) slow = A.blast_ms = 0; over++; A.blast_ms += ms; slow = fmax(slow, ms); A.blast_fps = 1000*over/A.blast_ms; A.blast_worst = slow; } else over = 0;
+    if (A.fixed_quality || ms > 250) return;
+    if (chain != was) { was = chain; level[1] = level[1] > level[0] ? level[1] : level[0]; sum = before = n = 0; settle = settle > 3 ? settle : 3; }
+    A.quality = level[chain]; fx_detail = 1 - .15f*(float)A.quality;
     if (settle > 0) { settle--; return; }
-    sum += ms; if (++n < 60) return;
-    double avg = sum/n; sum = 0; n = 0;
+    sum += fmin(ms, 60); if (++n < 20) return;
+    const double avg = sum/n; sum = n = 0;
+    if (avg < low) { low = avg; budget = fmin(fmax(low, 1000/120.0), 1000/60.0); }    // the fastest it has been is the screen's rate
+    if (stop) return;
     if (before > 0) { if (avg > before*.94) useless++; else useless = 0; }
     before = 0;
-    if (useless >= 2) { A.quality -= 2; stop = true; }
-    else if (avg > 18.5 && A.quality < QUALITIES - 1) { before = avg; A.quality++; settle = 20; }
-    fx_detail = 1 - .15f*(float)A.quality;
+    if (useless >= 2) { level[chain] = level[chain] > 2 ? level[chain] - 2 : 0; stop = true; }
+    else if (avg > (level[chain] < SHARP ? budget : 1000/60.0)*1.12 && level[chain] < QUALITIES - 1) { before = avg; level[chain]++; settle = 6; }
 }
 
 static void args(int argc, char **argv) {
@@ -454,8 +466,8 @@ static void args(int argc, char **argv) {
         else if (ARG("--at")) { i++; for (const char *p = v; *p && A.at_n < 32;) { A.at[A.at_n++] = strtof(p, (char **)&p); if (*p == ',') p++; else break; } }
         else if (ARG("--seed")) { A.seed = strtoull(v, NULL, 10); A.is_daily = false; A.seeded = true; i++; } else if (ARG("--auto")) A.auto_play = true; else if (ARG("--stage")) { A.stage = atoi(v); i++; } else if (ARG("--zen")) { A.zen = atoi(v); if (A.zen < 1) A.zen = 1; i++; } else if (ARG("--title")) A.title = true;
         else if (ARG("--size")) { if (sscanf(v, "%dx%d", &A.w, &A.h) == 2) A.sized = true; i++; } else if (ARG("--quality")) { A.quality = atoi(v); A.fixed_quality = true; i++; }
-        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true; else if (ARG("--perf")) A.perf = A.offline = true;
-        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--perf]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
+        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true; else if (ARG("--fps")) A.fps_on = true; else if (ARG("--perf")) A.perf = A.offline = true;
+        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--fps] [--perf]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
     }
 }
 

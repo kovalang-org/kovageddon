@@ -203,6 +203,7 @@ int hud_build(HudSeg *o, const HudIn *in) {
     const float *h = in->hud; int phase = (int)h[SWARM_HUD_PHASE], stage = (int)h[SWARM_HUD_WAVE];
     const float W = (float)in->w, H = (float)in->h, U = unit(in->w, in->h), cx = W*.5f; char b[96], num[40]; const bool zen = h[SWARM_HUD_MODE] == SWARM_MODE_ZEN;
     bool tall = H > W*1.1f;
+    if (*in->fps) text(in->fps, U*3, H - U*2.6f, U*1.3f, 0, .13f, 0, WHITE, .85f);
     if (phase != S.phase) { if (phase == SWARM_PHASE_CHAIN || phase == SWARM_PHASE_HERD) { S.shown = 0; S.passed = false; S.burst = 0; S.mark = in->zen_best; } if (phase == SWARM_PHASE_HERD) S.total = in->zen_total; S.phase = phase; S.since = 0; S.introduced = false; } else S.since += in->dt;
     float target = h[SWARM_HUD_TARGET], pct = h[SWARM_HUD_PERCENT];
     const float goal = zen ? h[SWARM_HUD_CHAIN] : pct, one = zen ? 100/fmaxf(h[SWARM_HUD_SWARM], 1) : 1;

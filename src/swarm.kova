@@ -54,6 +54,8 @@ struct Player {
     face_x: f32 = 1.0,
     face_y: f32 = 0.0,
     health: u32 = HEALTH_MAX,
+    // Fire has been up since the stage began, so the press that started it doesn't charge.
+    armed: bool = false,
     // Seconds held, 0 when not charging.
     charge: f32 = 0.0,
     // Seconds left of each.
@@ -84,13 +86,13 @@ struct Camera {
 }
 
 // What the player, or the bot, wants during one step.
-struct Input {
-    x: f32 = 0.0,
-    y: f32 = 0.0,
-    fire: bool = false,
-    dash: bool = false,
-    aim_x: f32 = 0.0,
-    aim_y: f32 = 0.0,
+pub struct Input {
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+    pub fire: bool = false,
+    pub dash: bool = false,
+    pub aim_x: f32 = 0.0,
+    pub aim_y: f32 = 0.0,
 }
 
 pub struct Game {

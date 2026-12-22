@@ -294,9 +294,10 @@ fn (c: mut Crowd)->steer(prey: Prey) {
             let d: f32 = math::sqrt(dx * dx + dy * dy) + 0.001
             dx /= d
             dy /= d
+            // Waking spreads through a pack from the side that noticed.
             if !prey.alive || d > LOSE {
                 e.awake = false
-            } else if d < NOTICE || (d < NOTICE * 1.4 && cell.awake > 0.5) {
+            } else if d < NOTICE || (cell.awake > 0.45 && (e.id +% e.clock) % 20 == 0) {
                 e.awake = true
             }
             let own_pace: f32 = 0.86 + 0.24 * f32(e.id % 16) / 15.0
@@ -316,7 +317,9 @@ fn (c: mut Crowd)->steer(prey: Prey) {
                 social = false
             } else if !e.awake {
                 // Idles with its own pack, turning slowly about the middle of it.
-                e.clock = math::min(e.clock, 60)
+                if e.kind == KIND_DARTER {
+                    e.clock %= 60
+                }
                 social = false
                 grip = 1.5
                 wx = 0.0

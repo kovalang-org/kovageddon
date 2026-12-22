@@ -14,10 +14,10 @@ const STAGE: [8]Stage = [
     Stage{ arena: 48.0, seconds: 35.0, target: 0.6 },
     Stage{ arena: 56.0, seconds: 40.0, target: 0.65 },
     Stage{ arena: 62.0, seconds: 40.0, target: 0.65 },
-    Stage{ arena: 70.0, seconds: 40.0, target: 0.7 },
+    Stage{ arena: 72.0, seconds: 40.0, target: 0.7 },
     Stage{ arena: 76.0, seconds: 45.0, target: 0.7 },
     Stage{ arena: 84.0, seconds: 45.0, target: 0.7 },
-    Stage{ arena: 104.0, seconds: 50.0, target: 0.7 },
+    Stage{ arena: 108.0, seconds: 55.0, target: 0.7 },
 ]
 
 // Puts the whole swarm of a stage into the arena.
@@ -53,12 +53,9 @@ fn (g: mut Game)->muster() {
                 let kind: u32 = g->draw(0.012, 0.03, 0.0)
                 g.crowd->add(kind, c * r, s * r, -c * 7.0, -s * 7.0, 150)
             }
-            g->school(turn - 0.35, 40.0, 1000, 0.01, 0.0, 0.0)
+            g->school(turn - 0.35, 56.0, 1000, 0.01, 0.0, 0.0)
         }
-        _ => {
-            g->circle_of(6, turn, 66.0, 7000, 0.012, 0.03, 0.05)
-            g->circle_of(3, turn + 0.5, 36.0, 3000, 0.012, 0.0, 0.0)
-        }
+        _ => g->circle_of(4, turn, 66.0, 10000, 0.012, 0.02, 0.04)
     }
 }
 
@@ -97,7 +94,7 @@ fn (g: mut Game)->circle_of(
 fn (g: mut Game)->school(angle: f32, far: f32, size: u32, brutes: f32, darters: f32, shields: f32) {
     let x: f32 = far * f32(math::cos(f64(angle)))
     let y: f32 = far * f32(math::sin(f64(angle)))
-    let wide: f32 = math::sqrt(f32(size)) * SPACING * 0.56
+    let wide: f32 = math::sqrt(f32(size)) * 0.78
     for _ in 0..<size {
         let r: f32 = wide * math::sqrt(g.rng->unit())
         let a = f64(g.rng->range(0.0, 6.2831855))

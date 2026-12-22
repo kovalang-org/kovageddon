@@ -1,11 +1,12 @@
 // Plays stages without a window, for tuning and timing.
 //
 //   report run <stage> [seed]      one bot stage as CSV, a line a second
-//   report compare [seeds]         every way of playing on every stage, as CSV
+//   report compare [seeds] [way]   every way, or one from 1, of playing on every stage, as CSV
 //   report bench                   step times by stage, needs a release build
 import std
 import std::math
 import std::ptr
+import std::random
 import std::stdout
 import std::time
 import swarm
@@ -26,7 +27,7 @@ fn main(args: []String, io: std::Io) !std::IoError {
     match mode {
         "run" => try run(arg(args, 2, 1), arg(args, 3, 1), io)
         "bench" => try bench(io)
-        _ => try compare(arg(args, 2, 5), io)
+        _ => try compare(arg(args, 2, 5), arg(args, 3, 0), io)
     }
 }
 
@@ -55,7 +56,16 @@ fn run(stage: u32, seed: u32, io: std::Io) !std::IoError {
     }
 }
 
-const WAYS: [6]String = ["at once", "still", "small circle", "wide circle", "spiral", "bot"]
+const WAYS: [8]String = [
+    "at once",
+    "still",
+    "small circle",
+    "wide circle",
+    "spiral",
+    "clumsy",
+    "decent",
+    "bot",
+]
 
 struct Outcome {
     percent: f64,
@@ -64,13 +74,21 @@ struct Outcome {
     health: f64,
 }
 
-fn compare(seeds: u32, io: std::Io) !std::IoError {
-    try stdout::print("stage,target,way,mean,min,max,cleared,blast_at_s,chain_s,health\n", io)
+// `only` picks one stage, 0 all of them.
+fn compare(seeds: u32, only: u32, io: std::Io) !std::IoError {
+    if only <= 1 {
+        try stdout::print(
+            "stage,target,way,mean,min,q25,median,q75,max,cleared,blast_s,chain_s,health\n",
+            io,
+        )
+    }
     for stage in 1..=u32(8) {
+        if only != 0 && only != stage {
+            continue
+        }
         for way, name in WAYS {
             var sum = Outcome{ percent: 0.0, used: 0.0, chain: 0.0, health: 0.0 }
-            var least: f64 = 100.0
-            var most: f64 = 0.0
+            var all = List<f64>.new()
             var cleared: u32 = 0
             var target: f64 = 0.0
             for seed in 1..=seeds {
@@ -81,16 +99,47 @@ fn compare(seeds: u32, io: std::Io) !std::IoError {
                 sum.used += r.used
                 sum.chain += r.chain
                 sum.health += r.health
-                least = math::min(least, r.percent)
-                most = math::max(most, r.percent)
+                all->push(r.percent)
                 cleared += u32(r.percent >= target)
             }
+            all->sort_by(fn(p: f64, q: f64) bool {
+                return p < q
+            })
+            let k = usize(seeds)
             let n = f64(seeds)
             try stdout::print(
-                "${stage},${target:.0},${name},${sum.percent / n:.1},${least:.1},${most:.1},${cleared}/${seeds},${sum.used / n:.1},${sum.chain / n:.1},${sum.health / n:.1}\n",
+                "${stage},${target:.0},${name},${sum.percent / n:.1},${all[0]:.1},${all[k / 4]:.1},${all[k / 2]:.1},${all[k * 3 / 4]:.1},${all[k - 1]:.1},${cleared}/${seeds},${sum.used / n:.1},${sum.chain / n:.1},${sum.health / n:.1}\n",
                 io,
             )
         }
+    }
+}
+
+// The bot's intentions through human hands: late, unsteady, and with its own idea of when.
+struct Hands {
+    late: usize,
+    shaky: f64,
+    // When it lets go, in seconds.
+    moment: f64,
+    dice: random::PredictableGenerator,
+    drift: f64,
+    x: List<f32>,
+    y: List<f32>,
+    dash: List<bool>,
+}
+
+fn Hands.new(late: usize, shaky: f64, from: f64, limit: f64, seed: u64) Hands {
+    var dice = random::PredictableGenerator.new(seed +% 77)
+    let moment: f64 = limit * (from + (0.99 - from) * dice->next_f64())
+    return Hands{
+        late: late,
+        shaky: shaky,
+        moment: moment,
+        dice: dice,
+        drift: 0.0,
+        x: List<f32>.new(),
+        y: List<f32>.new(),
+        dash: List<bool>.new(),
     }
 }
 
@@ -104,6 +153,8 @@ fn play(way: usize, stage: u32, seed: u64, hud: mut []f32) Outcome {
     read_hud(g, mut hud)
     let limit = f64(hud[23])
     let arena = f64(hud[19])
+    var clumsy: Hands = Hands.new(12, 0.6, 0.667, limit, seed)
+    var decent: Hands = Hands.new(7, 0.25, 0.85, limit, seed)
     for _ in 0..<8000 {
         read_hud(g, mut hud)
         if hud[0] == 2.0 || hud[0] >= 4.0 {
@@ -119,6 +170,8 @@ fn play(way: usize, stage: u32, seed: u64, hud: mut []f32) Outcome {
         let last: bool = t > limit - 3.0 && t < limit - 1.6
         var turn: f64 = 0.0
         var buttons: u32 = 0
+        var x: f32 = 0.0
+        var y: f32 = 0.0
         match way {
             0 => buttons = u32(t < 1.4)
             1 => {}
@@ -131,24 +184,46 @@ fn play(way: usize, stage: u32, seed: u64, hud: mut []f32) Outcome {
                 buttons = u32(last)
             }
             4 => {
-                // Wide first, then tighter and tighter: what a careful beginner does.
+                // Wide first, then tighter and tighter.
                 turn = 16.0 / (arena * (0.6 - 0.42 * t / limit))
                 buttons = u32(last)
             }
+            5 => buttons = clumsy->move(mut g, t, mut x, mut y)
+            6 => buttons = decent->move(mut g, t, mut x, mut y)
             _ => buttons = 8
         }
-        let x: f32
-        let y: f32
         if turn > 0.0 {
             x = f32(math::cos(t * turn))
             y = f32(math::sin(t * turn))
-        } else {
-            x = 0.0
-            y = 0.0
         }
         swarm::swarm_frame(mut g, FRAME, x, y, 0.0, 0.0, buttons)
     }
     return Outcome{ percent: f64(hud[21]), used: used, chain: chain, health: health }
+}
+
+fn (h: mut Hands)->move(g: mut swarm::Game, t: f64, x: mut f32, y: mut f32) u32 {
+    let plan: swarm::Input = g->think()
+    h.x->push(plan.x)
+    h.y->push(plan.y)
+    h.dash->push(plan.dash)
+    let now: usize = h.x.len()
+    var buttons: u32 = 0
+    if now > h.late {
+        let at: usize = now - 1 - h.late
+        // A slow wander of the stick, about `shaky` radians wide.
+        h.drift += h.shaky * 0.28 * (h.dice->next_f64() * 2.0 - 1.0) * 1.7 - h.drift * 0.04
+        let c = f32(math::cos(h.drift))
+        let s = f32(math::sin(h.drift))
+        x.* = h.x[at] * c - h.y[at] * s
+        y.* = h.x[at] * s + h.y[at] * c
+        if h.dash[at] {
+            buttons = 2
+        }
+    }
+    if t > h.moment - 1.3 && t < h.moment {
+        buttons |= 1
+    }
+    return buttons
 }
 
 // Times whole bot stages, one step a frame.

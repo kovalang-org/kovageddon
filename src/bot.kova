@@ -89,7 +89,8 @@ fn (g: Game).risk(dx: f32, dy: f32, speed: f32) f32 {
     return sum + math::max(out, 0.0) * 3.0
 }
 
-fn (g: mut Game)->think() Input {
+// What the bot would do now.
+pub fn (g: mut Game)->think() Input {
     let p: Player = g.player
     // The middle of the crowd that follows, and the most rewarding pack that doesn't yet.
     var mx: f32 = 0.0
@@ -104,13 +105,14 @@ fn (g: mut Game)->think() Input {
             let x: f32 = cell.x / cell.count
             let y: f32 = cell.y / cell.count
             let loose: f32 = cell.count - cell.awake
-            mx += x * cell.awake
-            my += y * cell.awake
-            mass += cell.awake
-            wild += loose
             let dx: f32 = x - p.x
             let dy: f32 = y - p.y
             let d: f32 = math::sqrt(dx * dx + dy * dy)
+            let near: f32 = cell.awake / (1.0 + d * d / 900.0)
+            mx += x * near
+            my += y * near
+            mass += near
+            wild += loose
             let ahead: f32 = (dx * g.bot.dir_x + dy * g.bot.dir_y) / (d + 1.0)
             let worth: f32 = math::min(loose, 12.0) * (1.4 + ahead) / (d + 12.0)
             if worth > prize {
@@ -135,7 +137,7 @@ fn (g: mut Game)->think() Input {
         let away: f32 = math::sqrt(tx * tx + ty * ty) + 0.001
         tx /= away
         ty /= away
-        let room: f32 = 5.0 + 0.62 * math::sqrt(mass)
+        let room: f32 = math::min(5.0 + 0.62 * math::sqrt(mass), 26.0)
         let out: f32 = math::clamp((room - away) / 6.0, -1.0, 1.0)
         // Along the circle, bent outwards when too close and inwards when too far.
         gx = -ty * g.bot.side + tx * out
@@ -183,10 +185,27 @@ fn (g: mut Game)->think() Input {
         let ready: bool = charge >= 0.98 && (close >= 30 || left < 0.5)
         fire = !ready && !(touching >= 1 && charge > 0.6 && p.safe <= 0.0)
     } else {
-        fire = left < 3.0 || (g.bot.closing && g.bot.reach > total * 0.93)
+        let enough: f32 = STAGE[usize(g.stage - 1)].target * 1.12
+        let frail: bool = p.health == 1 && g.bot.reach > total * enough
+        fire = left < 3.0 || frail || (g.bot.closing && g.bot.reach > total * 0.94)
     }
-    let cornered: bool = touching >= 1 && p.safe <= 0.0 && !charging
-    return Input{ x: hx, y: hy, fire: fire, dash: cornered, .. }
+    if !charging && p.safe <= 0.0 && p.dash_wait <= 0.0 && g.crowd.count_near(p.x, p.y, 2.6) >= 1 {
+        // Out through whichever side has the most air behind it.
+        var air: f32 = 1e9
+        for dir in COMPASS {
+            let there: f32 = f32(g.crowd.count_near(p.x + dir.x * 12.0, p.y + dir.y * 12.0, 5.0))
+            let score: f32 = there + 4.0 * g.risk(dir.x, dir.y, DASH_SPEED)
+            if score < air {
+                air = score
+                hx = dir.x
+                hy = dir.y
+            }
+        }
+        g.bot.dir_x = hx
+        g.bot.dir_y = hy
+        return Input{ x: hx, y: hy, dash: true, .. }
+    }
+    return Input{ x: hx, y: hy, fire: fire, .. }
 }
 
 struct Way {

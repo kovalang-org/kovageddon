@@ -10,6 +10,7 @@ const DASH_TIME: f32 = 0.2
 const DASH_WAIT: f32 = 1.3
 
 const CHARGE_TIME: f32 = 1.25
+const CHARGE_LEAST: f32 = 0.2
 // Steps between letting go and the burst, played in slow motion.
 const BEAT: u32 = 2
 const BLAST_MIN: f32 = 3.0
@@ -20,11 +21,11 @@ const FORCED_ENERGY: f32 = 0.25
 
 // An enemy this near notices the player and follows; far behind, it gives up.
 const NOTICE: f32 = 26.0
-const LOSE: f32 = 52.0
+const LOSE: f32 = 75.0
 const CHASE_SPEED: f32 = 11.0
 
 // Comfortable distance between two enemies, and how firmly they keep it.
-const SPACING: f32 = 1.9
+const SPACING: f32 = 1.6
 const PRESSURE: f32 = 26.0
 
 // The most an enemy's steering can bend its path, in units per second per second.

@@ -42,7 +42,7 @@ pub export fn swarm_hash(g: Game) u64 {
     s->floats([g.time_scale, g.kick, g.loaded, g.hush, g.flash, g.shake, g.spin, g.danger, g.arena])
     s->floats(g.best)
     let p: Player = g.player
-    s->word(u64(p.health))
+    s->word((u64(p.health) << 1) | u64(p.armed))
     s->floats([p.x, p.y, p.vx, p.vy, p.face_x, p.face_y])
     s->floats([p.charge, p.dash_wait, p.dash, p.safe])
     let c: Chain = g.chain

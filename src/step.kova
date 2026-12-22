@@ -81,10 +81,16 @@ fn (g: mut Game)->drive(want: Input) {
         g->emit(EV_DASH, p.x, p.y, 1.0)
     }
     var release: f32 = 0.0
-    if want.fire && g.beat == 0 {
+    if !want.fire {
+        p.armed = true
+    }
+    if want.fire && p.armed && g.beat == 0 {
         p.charge = math::min(p.charge + STEP, CHARGE_TIME)
     } else if p.charge > 0.0 {
-        release = p.charge / CHARGE_TIME
+        // There is only one blast: a mere tap doesn't spend it.
+        if p.charge >= CHARGE_LEAST {
+            release = p.charge / CHARGE_TIME
+        }
         p.charge = 0.0
     }
     if p.dash > 0.0 {

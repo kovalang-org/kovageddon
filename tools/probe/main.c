@@ -16,6 +16,7 @@ void probe_visit(const World *w, void (*f)(void *, uint64_t, float), void *ctx);
 uint64_t probe_floats(const World *w, float *out, uint64_t out_len);
 uint64_t probe_double(uint64_t steps);
 uint64_t probe_bits(uint64_t a, int32_t b);
+uint64_t probe_dispatch(uint32_t n);
 uint64_t probe_panic(const World *w, uint32_t kind, uint64_t n);
 
 static void visit(void *ctx, uint64_t id, float x) {
@@ -55,6 +56,7 @@ int main(int argc, char **argv) {
     printf("floats %" PRIu64 " %" PRIx64 "\n", n, h);
     printf("double %" PRIx64 "\n", probe_double(20000));
     printf("bits %" PRIx64 " %" PRIx64 "\n", probe_bits(UINT64_C(0xfedcba9876543210), -77), probe_bits(3, 250));
+    printf("dispatch %" PRIx64 "\n", probe_dispatch(200));
     probe_free(w);
     puts("done");
     return 0;

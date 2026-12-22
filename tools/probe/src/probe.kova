@@ -386,3 +386,86 @@ export fn probe_panic(w: World, kind: u32, n: u64) u64 {
         _ => return n - 1000000
     }
 }
+
+interface Named {
+    fn (x: Self).label() String
+}
+
+interface Mover extends Named {
+    fn (x: mut Self)->move_by(dx: f32) f32
+}
+
+struct Ship implements Mover {
+    at: f32,
+    name: String,
+}
+
+fn (s: Ship).label() String {
+    return "ship ${s.name}"
+}
+
+fn (s: mut Ship)->move_by(dx: f32) f32 {
+    s.at += dx
+    return s.at
+}
+
+struct Rock implements Mover, std::Format {
+    hits: u32,
+}
+
+fn (_: Rock).label() String {
+    return "rock"
+}
+
+fn (r: mut Rock)->move_by(dx: f32) f32 {
+    r.hits += 1
+    return dx * f32(r.hits)
+}
+
+pub fn (r: Rock).format(out: mut String) {
+    out->append("<rock ${r.hits}>")
+}
+
+fn drive(m: mut Mover, times: u32) f32 {
+    var total: f32 = 0.0
+    for _ in 0..<times {
+        total += m->move_by(1.5)
+    }
+    return total + f32(describe(m).len())
+}
+
+fn describe(n: Named) String {
+    return "${n.label()}!"
+}
+
+// Calls through function tables, handles, a heap, a set and vectors.
+export fn probe_dispatch(n: u32) u64 {
+    var ship = Ship{ at: 2.0, name: "a" }
+    var rock = Rock{ hits: 0 }
+    var h: u64 = u64(f32.to_bits(drive(mut ship, n)))
+    h = mix(h, u64(f32.to_bits(drive(mut rock, n))))
+    h = mix_text(h, "${rock} ${describe(ship)}")
+    var held = std::HandleMap<Ship>.new()
+    var handles = List<std::Handle<Ship>>.new()
+    var heap = std::MinHeap<i64>.new()
+    var seen = Set<String>.new()
+    for i in 0..<n {
+        handles->push(held->add(Ship{ at: f32(i), name: "s${i % 7}" }))
+        heap->push(i64(i * 37 % 101))
+        seen->add("s${i % 7}")
+    }
+    for i, handle in handles {
+        if i % 3 == 0 {
+            held->remove(handle)
+        }
+    }
+    for e in held.entries() {
+        h = mix_text(mix(h, u64(e.value.at)), e.value.name)
+    }
+    for let x = heap->pop() {
+        h = mix(h, u64(x))
+    }
+    var v = math::Vector2<f32>{ x: 3.0, y: 4.0 }
+    v = v * 0.5 + math::Vector2<f32>.filled(1.25)
+    return mix(mix(h, u64(seen.len())), u64(f32.to_bits(v.normalized().x)))
+}

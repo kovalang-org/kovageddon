@@ -10,5 +10,6 @@ void audio_kills(int count, float percent, float pan);
 void audio_state(int scene, float tension, float charge, float slow);
 void audio_hush(float seconds);                 // near silence, for the hold before the burst
 void audio_mute(bool on);
+void audio_levels(bool music, bool sound);      // music: drums, bass, arpeggio and drone; sound: everything else
 void audio_render(float *stereo, unsigned frames);
 #endif

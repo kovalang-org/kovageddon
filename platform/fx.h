@@ -15,6 +15,7 @@ typedef struct {
     int kills;                              // in the last frame
 } FxOut;
 void fx_reset(uint32_t seed);
+void fx_style(int style);       // SWARM_HUD_STYLE: what the next blasts are made of
 void fx_events(const float *ev, int n, const float *inst, int count, float arena);
 void fx_step(float dt, float real_dt);
 // Copies the game's instances and appends shards and fire. Returns the number written.

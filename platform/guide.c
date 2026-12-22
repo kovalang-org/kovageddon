@@ -35,13 +35,13 @@ static void set_clock(float time) {
 }
 
 static Col heat(float q) { return q < .5f ? mixc(CYAN, WHITE, q*2) : mixc(WHITE, AMBER, q*2 - 1); }     // through white, or it would turn green
-static void box(float x, float y, float w, float h, float r, float half, Col c, float a) {
+void box(float x, float y, float w, float h, float r, float half, Col c, float a) {
     seg(x + r, y, x + w - r, y, half, 0, .3f, c, a); seg(x + r, y + h, x + w - r, y + h, half, 0, .3f, c, a);
     seg(x, y + r, x, y + h - r, half, 0, .3f, c, a); seg(x + w, y + r, x + w, y + h - r, half, 0, .3f, c, a);
     arc(x + r, y + r, r, TAU*.5f, TAU*.75f, half, 0, c, a); arc(x + w - r, y + r, r, TAU*.75f, TAU, half, 0, c, a);
     arc(x + w - r, y + h - r, r, 0, TAU*.25f, half, 0, c, a); arc(x + r, y + h - r, r, TAU*.25f, TAU*.5f, half, 0, c, a);
 }
-static void fill(float x, float y, float w, float h, float r, Col c, float a) {
+void fill(float x, float y, float w, float h, float r, Col c, float a) {
     r = fminf(r, fminf(w, h)*.5f); int k = (int)ceilf(h/r); if (k < 2) k = 2;
     for (int i = 0; i < k; i++) { float v = y + r + (h - 2*r)*(float)i/(float)(k - 1); seg(x + r, v, x + w - r, v, r, 0, 0, c, a); }
 }

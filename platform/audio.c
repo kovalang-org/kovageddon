@@ -18,7 +18,7 @@ static Sample smp[SND_COUNT];
 static const int LIMIT[SND_COUNT] = { [SND_POP]=16, [SND_BOOM]=2, [SND_DASH]=2, [SND_HURT]=2, [SND_PICKUP]=3, [SND_FAIL]=1, [SND_CLEAR]=1, [SND_MILESTONE]=2, [SND_START]=1, [SND_TARGET]=1, [SND_TITLE]=1, [SND_TICK]=3, [SND_DROP]=1, [SND_KICK]=2, [SND_HAT]=3, [SND_BASS]=3, [SND_ARP]=5, [SND_CLAP]=2 };
 static Cmd queue[QUEUE]; static atomic_uint head, tail;
 static Voice voice[VOICES]; static unsigned age;
-static _Atomic int a_scene; static _Atomic float a_tension, a_charge, a_slow, a_hush; static _Atomic bool a_mute;
+static _Atomic int a_scene; static _Atomic float a_tension, a_charge, a_slow, a_hush; static _Atomic bool a_mute, a_no_music, a_no_sound;
 static AudioStream stream; static bool opened;
 
 static unsigned ns = 77; static float noise(void) { ns ^= ns << 13; ns ^= ns >> 17; ns ^= ns << 5; return (float)(ns >> 8)/8388608.0f - 1; }
@@ -69,6 +69,7 @@ void audio_kills(int count, float percent, float pan) {
 void audio_state(int scene, float tension, float charge, float slow) { a_scene = scene; a_tension = tension; a_charge = charge; a_slow = slow; }
 void audio_hush(float s) { a_hush = s; }
 void audio_mute(bool on) { a_mute = on; }
+void audio_levels(bool music, bool sound) { a_no_music = !music; a_no_sound = !sound; }
 
 static void start(const Cmd *c) {
     int same = 0, oldest = -1, freev = -1, any = 0;
@@ -90,7 +91,7 @@ void audio_render(float *out, unsigned frames) {
     unsigned tl = atomic_load_explicit(&tail, memory_order_relaxed), hd = atomic_load_explicit(&head, memory_order_acquire);
     for (; tl != hd; tl++) start(&queue[tl%QUEUE]);
     atomic_store_explicit(&tail, tl, memory_order_release);
-    int scene = a_scene; float tension = a_tension, charge = a_charge, slow = a_slow; bool mute = a_mute; float hs = atomic_exchange(&a_hush, 0); if (hs > 0) hush = hs;
+    int scene = a_scene; float tension = a_tension, charge = a_charge, slow = a_slow; bool mute = a_mute, no_music = a_no_music, no_sound = a_no_sound; float hs = atomic_exchange(&a_hush, 0); if (hs > 0) hush = hs;
     static const int ROOT[4] = { 0, 0, -4, -2 }, BASS[16] = { 0,9,0,0, 9,0,0,3, 0,9,0,0, 9,0,7,5 }, ARP[8] = { 0, 7, 12, 15, 12, 19, 15, 24 };
     for (unsigned f = 0; f < frames; f++) {
         // sequencer: sixteenths, a little faster as the clock runs down
@@ -126,7 +127,8 @@ void audio_render(float *out, unsigned frames) {
         bright += ((slow > .3f ? .06f : 1) - bright)*.0005f; ml *= g_music; mr *= g_music; lpl += (ml - lpl)*bright; lpr += (mr - lpr)*bright;
         float dg = (1 - .5f*duck)*(hush > 0 ? .0f : 1), hg = 1; if (hush > 0) { hush -= 1.0f/RATE; hg = .12f; }
         static float hgs = 1; hgs += (hg - hgs)*(hg < hgs ? .02f : .2f);
-        l = l*hgs + lpl + (drone_lp*dg + rise)*hgs; r = r*hgs + lpr + (drone_lp*dg + rise)*hgs;
+        static float gm = 1, gs = 1; gm += ((no_music ? 0 : 1) - gm)*.002f; gs += ((no_sound ? 0 : 1) - gs)*.002f;   // the player's two switches
+        l = (l + rise)*hgs*gs + (lpl + drone_lp*dg*hgs)*gm; r = (r + rise)*hgs*gs + (lpr + drone_lp*dg*hgs)*gm;
         float el = echo_l[echo_at], er = echo_r[echo_at]; echo_l[echo_at] = l*.20f + er*.36f; echo_r[echo_at] = r*.20f + el*.36f; echo_at = (echo_at + 1)%ECHO;
         l += el*hgs; r += er*hgs;
         float pk = fmaxf(fabsf(l), fabsf(r))*limit; if (pk > .82f) limit *= .82f/pk; limit += (1 - limit)*.00004f;

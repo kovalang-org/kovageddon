@@ -10,6 +10,9 @@ void arc(float cx, float cy, float r, float a0, float a1, float half, float glow
 // size is the cap height; ax is 0 left, .5 centre, 1 right; weight is the stroke as a share of the height.
 void text(const char *s, float x, float y, float size, float ax, float weight, float glow, Col c, float a);
 float text_width(const char *s, float size);
+// guide.c: a rounded outline and a rounded area; r is the corner's radius.
+void box(float x, float y, float w, float h, float r, float half, Col c, float a);
+void fill(float x, float y, float w, float h, float r, Col c, float a);
 static inline float clamp01(float t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
 static inline float ease(float t) { t = clamp01(t); return 1 - (1 - t)*(1 - t)*(1 - t); }
 static inline float smooth(float t) { t = clamp01(t); return t*t*(3 - 2*t); }

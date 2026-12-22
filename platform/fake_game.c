@@ -10,7 +10,7 @@
 typedef struct { float x, y, vx, vy, s; int kind, fuse, hop, dead; } E;
 typedef struct { float x, y, z, vx, vy, vz, life, span, r, g, b, s; } P;
 typedef struct { float x, y, r, sp, life, span, str; int hop; } Ring;
-struct Game { uint64_t seed; uint32_t rng; E e[N]; int n, total, dead; P p[5000]; int np; Ring ring[128]; int nr; float ev[4096][4]; int nev;
+struct Game { int zen, kills, most; uint64_t seed; uint32_t rng; E e[N]; int n, total, dead; P p[5000]; int np; Ring ring[128]; int nr; float ev[4096][4]; int nev;
     float px, py, pvx, pvy, face, charge, left, percent, acc, shake, flash, slow, cam_x, cam_y, zoom, t, after, dash, hp; int phase, stage, fired, linger; uint32_t prev; int head[G][G], next[N]; };
 static float rnd(struct Game *g) { g->rng ^= g->rng << 13; g->rng ^= g->rng >> 17; g->rng ^= g->rng << 5; return (float)(g->rng >> 8)/16777216.0f; }
 static const float WAVE[8][3] = {{1,.85f,.35f},{1,.5f,.12f},{1,.2f,.35f},{1,.12f,.75f},{.65f,.2f,1},{.25f,.4f,1},{.1f,.85f,1},{.35f,1,.75f}};
@@ -28,6 +28,7 @@ static void step(struct Game *g, float mx, float my, uint32_t b) {
     const float dt = 1/60.0f; g->t += dt;
     int bot = g->phase == 0 || (b & SWARM_BTN_AUTO); int start = (b & SWARM_BTN_START) && !(g->prev & SWARM_BTN_START); int fire = (b & SWARM_BTN_FIRE) != 0;
     if (start && g->phase != 1 && g->phase != 3) { int s = g->phase == 0 ? 1 : g->phase == 4 ? g->stage + 1 : g->phase == 5 ? 1 : g->stage; stage(g, s, 1); emit(g, SWARM_EV_START, 0, 0, 1); }
+    if (g->zen && g->phase == 4 && g->after > 4) { stage(g, g->stage + 1, 1); emit(g, SWARM_EV_START, 0, 0, 1); emit(g, SWARM_EV_WAVE, 0, 0, 1); }
     int live = !g->fired;
     if (bot) { float a = g->t*.55f, tx = 26*cosf(a), ty = 20*sinf(a*1.3f); mx = (tx - g->px)*.2f; my = (ty - g->py)*.2f; fire = live && 40 - g->left > 10.5f && 40 - g->left < 11.8f; }
     float l = sqrtf(mx*mx + my*my); if (l > 1) { mx /= l; my /= l; }
@@ -53,7 +54,7 @@ static void step(struct Game *g, float mx, float my, uint32_t b) {
     int m = 0; for (int i = 0; i < g->n; i++) if (!g->e[i].dead) g->e[m++] = g->e[i];
     g->n = m;
     if (g->fired) { g->percent = 100.0f*(float)g->dead/(float)g->total; if (kills) g->linger = 40; else if (g->linger > 0) g->linger--; g->after += dt;
-        if (!g->linger && g->phase == 3) { g->phase = g->percent >= 60 ? 4 : 2; emit(g, SWARM_EV_RESULT, 0, 0, g->percent/100); } if (g->phase == 0 && !g->linger && g->after > 5) stage(g, 3, 0); }
+        if (!g->linger && g->phase == 3) { g->phase = g->zen || g->percent >= 60 ? 4 : 2; if (g->zen) { g->after = 0; g->kills += g->dead; if (g->dead > g->most) g->most = g->dead; } emit(g, SWARM_EV_RESULT, 0, 0, g->percent/100); } if (g->phase == 0 && !g->linger && g->after > 5) stage(g, 3, 0); }
     if (kills > 25) g->shake = fmaxf(g->shake, .45f);
     g->shake *= .94f; g->flash *= .88f; g->slow = g->fired && g->after < .35f ? .35f : g->slow + (1 - g->slow)*.05f;
     for (int i = 0; i < g->np;) { P *p = &g->p[i]; p->life += dt; if (p->life > p->span) { *p = g->p[--g->np]; continue; } p->vx *= .95f; p->vy *= .95f; p->vz -= .3f; p->x += p->vx*dt; p->y += p->vy*dt; p->z = fmaxf(0, p->z + p->vz*dt); i++; }
@@ -68,7 +69,9 @@ uint64_t swarm_instances(swarm_game *gg, float *o, uint64_t len) { struct Game *
     for (int i = 0; i < g->nr; i++) { Ring *r = &g->ring[i]; const float *c = WAVE[(r->hop/3)%8]; ADD(r->x, r->y, 0, 0, r->r, 5, c[0], c[1], c[2], r->str*(1 - r->life/r->span)); }
     for (int i = 0; i < g->n; i++) { E *e = &g->e[i]; float c[3] = { e->kind == 1 ? 1 : e->kind == 2 ? .7f : 1, e->kind == 1 ? .12f : e->kind == 2 ? .25f : .3f, e->kind == 1 ? .6f : e->kind == 2 ? 1 : .2f }, gl = .45f; if (e->fuse) { memcpy(c, WAVE[(e->hop/3)%8], 12); gl = 2; } ADD(e->x, e->y, 0, atan2f(e->vy, e->vx), e->s, (float)e->kind, c[0], c[1], c[2], gl); }
     for (int i = 0; i < g->np; i++) { P *p = &g->p[i]; ADD(p->x, p->y, p->z, atan2f(p->vy, p->vx), p->s, 4, p->r, p->g, p->b, 1.5f*(1 - p->life/p->span)); } return n; }
-uint64_t swarm_hud(swarm_game *gg, float *o, uint64_t len) { struct Game *g = (struct Game *)gg; float h[24] = { (float)g->phase, (float)g->dead*10, 0, (float)g->dead, 0, 1, g->charge, g->hp, 4, (float)g->stage, (float)g->n, g->t, g->dash, g->cam_x, g->cam_y, g->zoom, g->shake, g->slow, g->flash, R, fminf(1, (40 - g->left)/40), g->percent, 60, g->left }; uint64_t n = len < 24 ? len : 24; memcpy(o, h, n*4); return n; }
+uint64_t swarm_hud(swarm_game *gg, float *o, uint64_t len) { struct Game *g = (struct Game *)gg; float h[32] = { (float)g->phase, (float)g->dead*10, 0, (float)g->dead, 0, 1, g->charge, g->hp, 4, (float)g->stage, (float)g->n, g->t, g->dash, g->cam_x, g->cam_y, g->zoom, g->shake, g->slow, g->flash, R, fminf(1, (40 - g->left)/40), g->percent, g->zen ? 0 : 60, g->left, (float)g->zen, (float)(g->kills + (g->phase == 3 ? g->dead : 0)), (float)(g->phase == 3 && g->dead > g->most ? g->dead : g->most), (float)(g->zen ? g->stage%6 : 0), (float)(g->zen ? g->stage%4 : 0), 0, g->zen && g->phase == 4 ? fmaxf(0, 4 - g->after) : 0, (float)g->total }; uint64_t n = len < 32 ? len : 32; memcpy(o, h, n*4); return n; }
 uint64_t swarm_events(swarm_game *gg, float *o, uint64_t len) { struct Game *g = (struct Game *)gg; uint64_t n = (uint64_t)g->nev*4; if (n > len) n = len; memcpy(o, g->ev, n*4); g->nev = 0; return n; }
 void swarm_start_stage(swarm_game *gg, uint32_t s) { struct Game *g = (struct Game *)gg; stage(g, (int)s, 1); emit(g, SWARM_EV_START, 0, 0, 1); }
+void swarm_start_zen(swarm_game *gg, uint64_t seed, uint32_t round) { struct Game *g = (struct Game *)gg; g->seed = seed; g->zen = 1; g->kills = g->most = 0; stage(g, (int)round, 1); emit(g, SWARM_EV_WAVE, 0, 0, 1); }
+void swarm_title(swarm_game *gg) { struct Game *g = (struct Game *)gg; g->zen = 0; stage(g, 3, 0); }
 uint64_t swarm_hash(swarm_game *gg) { struct Game *g = (struct Game *)gg; uint64_t h = 1469598103934665603u; const unsigned char *p = (void *)g->e; for (size_t i = 0; i < sizeof(E)*(size_t)g->n; i++) h = (h ^ p[i])*1099511628211u; return h; }

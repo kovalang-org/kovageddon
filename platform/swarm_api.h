@@ -38,7 +38,7 @@ uint64_t swarm_instances(swarm_game *g, float *out, uint64_t out_len);
 #define SWARM_KIND_SHIELDED 8   // an enemy only the player's blast or a brute's explosion can hurt
 
 // HUD state, SWARM_HUD_FLOATS floats, indices below.
-#define SWARM_HUD_FLOATS 24
+#define SWARM_HUD_FLOATS 32
 #define SWARM_HUD_PHASE        0  // SWARM_PHASE_*
 #define SWARM_PHASE_TITLE    0
 #define SWARM_PHASE_HERD     1  // playing: one blast in hand
@@ -69,6 +69,18 @@ uint64_t swarm_instances(swarm_game *g, float *out, uint64_t out_len);
 #define SWARM_HUD_PERCENT      21  // 0..100, share of this stage's swarm destroyed
 #define SWARM_HUD_TARGET       22  // 0..100, share needed to clear the stage
 #define SWARM_HUD_TIME_LEFT    23  // seconds until the core goes off by itself
+#define SWARM_HUD_MODE         24  // SWARM_MODE_*
+#define SWARM_MODE_STAGES 0
+#define SWARM_MODE_ZEN    1
+#define SWARM_HUD_ZEN_KILLS    25  // destroyed since Zen began, counting up while a chain runs
+#define SWARM_HUD_ZEN_BEST     26  // the most one blast has destroyed since Zen began, likewise
+#define SWARM_HUD_PALETTE      27  // 0..SWARM_PALETTES-1: the colours of this swarm; 0 in the stages
+#define SWARM_PALETTES 6
+#define SWARM_HUD_STYLE        28  // 0..SWARM_STYLES-1: how this swarm blows up; 0 in the stages
+#define SWARM_STYLES 4
+#define SWARM_HUD_AVERAGE      29  // 0..100: mean of the best share of every stage; 0 until all eight are cleared
+#define SWARM_HUD_NEXT_IN      30  // Zen's result: seconds until the next swarm comes by itself
+#define SWARM_HUD_SWARM        31  // how many enemies this swarm began with
 uint64_t swarm_hud(swarm_game *g, float *out, uint64_t out_len);
 
 // Events since the last call, SWARM_EVENT_FLOATS floats each: kind, x, y, strength 0..1.
@@ -90,4 +102,11 @@ uint64_t swarm_hash(swarm_game *g);
 
 // Goes straight to a stage, 1 to 8 (clamped), playing. For clips and tests.
 void swarm_start_stage(swarm_game *g, uint32_t stage);
+
+// Zen: one generated swarm after another, for ever. Nobody fails: the phases are HERD, CHAIN and CLEARED, the target is
+// 0, and the next swarm (a WAVE event) comes by itself or with START. SWARM_HUD_WAVE counts the swarms from 1.
+// The same seed gives the same swarms. round, from 1, is where to begin; the counts start at 0.
+void swarm_start_zen(swarm_game *g, uint64_t seed, uint32_t round);
+// Back to the title and its demonstration, from anywhere.
+void swarm_title(swarm_game *g);
 #endif

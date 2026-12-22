@@ -59,13 +59,13 @@ void main(){
   float ndl = max(dot(n, l), 0.0);
   float spec = pow(max(dot(n, normalize(l + v)), 0.0), 24.0);
   float contact = smoothstep(-0.05, 0.9, v_world.z/max(v_scale, 0.3));          // darker towards the floor: packs get depth
-  vec3 alb = mix(v_col*v_col, v_col, 0.5)*0.55 + 0.03;
-  vec3 c = alb*(0.05 + 0.42*key)*contact + v_col*fres*0.28;
-  c += v_light*(alb*1.9 + 0.10)*(0.18 + 1.35*ndl) + v_light*spec*1.4;
-  c += hot*(0.10*g + 1.1*max(g - 1.0, 0.0));
+  vec3 alb = v_col*v_col*0.50 + vec3(0.012, 0.012, 0.022);
+  vec3 c = alb*(0.03 + 0.55*key*key)*contact + v_col*v_col*fres*0.22;
+  c += v_light*(alb*1.6 + 0.16)*(0.06 + 1.7*ndl*ndl)*contact + v_light*spec*1.8;
+  c += v_col*v_col*0.05*g + hot*0.9*max(g - 1.0, 0.0);
   c += hero*(v_col*(0.55 + 0.9*key) + vec3(0.25, 0.30, 0.32)*key);
-  vec3 edge = hot*(0.42 + 0.95*g) + hero*vec3(0.9, 1.1, 1.2) + v_light*0.25;
-  c = mix(c, edge, line*mix(0.85, 1.0, hero));
+  vec3 edge = mix(v_col*v_col, hot, clamp(g, 0.0, 1.0))*(0.10 + 1.05*g*g)*mix(0.45, 1.0, contact) + hero*vec3(0.9, 1.1, 1.2) + v_light*(0.10 + 0.5*ndl);
+  c = mix(c, edge, line*mix(0.80, 1.0, hero));
   if (u_mirror > 0.5) c *= 0.34*exp(-v_world.z*0.9);
   o_col = vec4(c, 1.0);
 }

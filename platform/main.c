@@ -126,11 +126,14 @@ static void bench_fill(float *o, int n, float t) {   // a synthetic swarm: 88 % 
     float me[10] = { 0,0,0,t,.85f,0,.45f,.95f,1,.5f }; memcpy(o, me, 40);
 }
 
+#ifndef __EMSCRIPTEN__
 static void write_wav_header(void) {
     unsigned d = (unsigned)A.pcm_n*4, r = 44100, b = r*4, z = 36 + d, s = 16; unsigned short pcm = 1, ch = 2, al = 4, bit = 16;
     fseek(A.wavf, 0, SEEK_SET); fwrite("RIFF", 1, 4, A.wavf); fwrite(&z, 4, 1, A.wavf); fwrite("WAVEfmt ", 1, 8, A.wavf); fwrite(&s, 4, 1, A.wavf);
     fwrite(&pcm, 2, 1, A.wavf); fwrite(&ch, 2, 1, A.wavf); fwrite(&r, 4, 1, A.wavf); fwrite(&b, 4, 1, A.wavf); fwrite(&al, 2, 1, A.wavf); fwrite(&bit, 2, 1, A.wavf); fwrite("data", 1, 4, A.wavf); fwrite(&d, 4, 1, A.wavf);
 }
+static void save_png(const char *path, int w, int h) { Image im = { render_read_rgba(), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }; ExportImage(im, path); free(im.data); }
+#endif
 
 // Advances the game and everything shown by dt seconds.
 static void update(float dt, float px, float py) {
@@ -186,8 +189,10 @@ static void draw(int w, int h, float dt, bool to_image) {
     View v = {0}; float zoom = hd[SWARM_HUD_CAM_ZOOM]; if (A.bench) zoom = .42f;
     static float dim = 1; float to = phase == SWARM_PHASE_TITLE ? .62f : res ? .50f : A.paused ? .4f : 1; dim += (to - dim)*(1 - expf(-dt*4));
     v.cam_x = A.bench ? 0 : hd[SWARM_HUD_CAM_X]; v.cam_y = A.bench ? 0 : hd[SWARM_HUD_CAM_Y]; v.zoom = zoom*(1 + .085f*fx.punch - (A.hold > 0 ? .02f : 0)); v.arena = hd[SWARM_HUD_ARENA_R] > 1 ? hd[SWARM_HUD_ARENA_R] : 80;
+    // the number owns the top of the picture during the chain, so the action moves down
+    static float lift; lift += ((phase == SWARM_PHASE_CHAIN ? 1 : res ? .5f : 0) - lift)*(1 - expf(-dt*3)); v.cam_y += lift*44/v.zoom*.13f;
     v.shake = A.hold > 0 ? 0 : clampf(hd[SWARM_HUD_SHAKE] + .5f*fx.punch, 0, 1); v.time = A.time; v.dt = A.hold > 0 || A.paused ? 0 : dt*clampf(hd[SWARM_HUD_TIME_SCALE], .05f, 1);
-    v.flash = A.flash; v.ca = .05f*A.flash + .08f*fx.punch + .10f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.8f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER] : 0;
+    v.flash = A.flash; v.ca = .03f*A.flash + .05f*fx.punch + .10f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.8f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER] : 0;
     for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == 0) { v.player_x = A.inst[i*10]; v.player_y = A.inst[i*10 + 1]; v.player_on = true; break; }
     render_resize(w, h, A.quality); render_set_view(&v);
     HudIn hi = { .w = w, .h = h, .time = A.time, .dt = dt, .hud = hd, .daily = A.daily, .is_daily = A.is_daily, .seed = (int)A.seed, .touch = A.touch_seen, .touch_seen = A.touch_seen, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .new_best = A.new_best };
@@ -199,8 +204,6 @@ static void draw(int w, int h, float dt, bool to_image) {
     if (!A.bench && hud_target_passed()) { audio_play(SND_TARGET, .75f, 1, 0, 0); fx.punch = fmaxf(fx.punch, .45f); }
     render_frame(A.draw, A.draw_n, A.segs, A.seg_n, to_image);
 }
-
-static void save_png(const char *path, int w, int h) { Image im = { render_read_rgba(), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }; ExportImage(im, path); free(im.data); }
 
 // Drops one level of effects after a second of long frames; never goes back up, so it cannot flicker.
 static void adapt(double ms) {

@@ -27,13 +27,13 @@ void main(){
   vec2 q = v_p/(r + 0.35)*(r*2.2 - v_t*1.6) + v_seed*17.0;         // noise streams outwards
   float f = vn(q*2.0)*0.58 + vn(q*4.6 + 3.1)*0.30 + vn(q*9.7)*0.12;
   float body = 1.0 - r + (f - 0.5)*(0.75 + 0.5*v_t) - v_t*v_t*0.85;
-  float dens = smoothstep(0.02, 0.38, body), heat = clamp(body*1.25 + 0.30 - v_t*1.35, 0.0, 1.0)*(1.0 - v_t);
-  float flash = exp(-v_t*16.0);
-  vec3 amber = mix(v_col, vec3(1.0, 0.50, 0.12), 0.30);
-  vec3 c = v_col*0.16*(1.0 - v_t) + amber*smoothstep(0.02, 0.40, heat)*1.5 + mix(amber, vec3(1.0, 0.93, 0.82), 0.75)*smoothstep(0.42, 0.85, heat)*4.0;
+  float dens = smoothstep(0.02, 0.30, body), heat = clamp(body*1.15 + (f - 0.5)*1.3 + 0.16 - v_t*1.7, 0.0, 1.0);
+  float flash = exp(-v_t*22.0);
+  vec3 sat = v_col*v_col, amber = mix(sat, vec3(1.0, 0.30, 0.035), 0.38);          // squared: deeper than the sparks
+  vec3 c = sat*0.055*(1.0 - v_t) + amber*smoothstep(0.05, 0.55, heat)*1.15 + mix(amber, vec3(1.0, 0.72, 0.38), 0.6)*smoothstep(0.50, 0.95, heat)*2.4;
   float core = exp(-r*r*7.0)*flash;
-  c += vec3(1.0, 0.95, 0.88)*(core*9.0 + dens*flash*2.5);
+  c += vec3(1.0, 0.90, 0.75)*(core*7.0 + dens*flash*1.2);
   float a = max(dens*(1.0 - v_t*v_t), core);
-  o_col = vec4(c*a*u_gain*v_str, clamp(a*mix(0.30, 0.75, heat + flash)*v_str, 0.0, 0.92));
+  o_col = vec4(c*a*u_gain*v_str, clamp(a*mix(0.45, 0.85, clamp(heat + flash, 0.0, 1.0))*v_str, 0.0, 0.94));
 }
 #endif

@@ -10,12 +10,12 @@ out vec2 v_p; out vec3 v_col; out float v_ring;
 void main(){
   float k = floor(i_b.y + 0.5), r = 0.0, g = 0.0; v_ring = 0.0; vec3 col = vec3(i_b.zw, i_c.x);
 #ifdef LIGHT
-  if (k == 0.0) { r = 13.0; g = 0.85; }
+  if (k == 0.0) { r = 15.0; g = 0.50; }
   else if (k == 4.0) { r = 1.6 + i_b.x*5.0; g = 0.35*min(i_c.y, 1.5); }
   else if (k == 5.0) { r = i_b.x*1.3 + 4.0; g = 0.75*min(i_c.y, 1.5); v_ring = i_b.x/r; }
   else if (k == 6.0) { r = 6.5; g = 0.8; }
   else if (k == 7.0) { r = i_b.x*1.5 + 2.0; g = 0.25 + 1.3*i_c.y; }
-  else if (k == 10.0) { float e = 1.0 - i_c.y; r = i_b.x*(3.0 + 2.5*i_c.y); g = i_c.z*(e*e*2.1 + 5.0*exp(-i_c.y*14.0)); col = mix(mix(col, vec3(1.0, 0.55, 0.20), 0.25), vec3(1.0, 0.9, 0.75), 0.75*exp(-i_c.y*9.0)); }
+  else if (k == 10.0) { float e = 1.0 - i_c.y; r = i_b.x*(3.0 + 2.5*i_c.y); g = i_c.z*(e*e*1.5 + 3.0*exp(-i_c.y*14.0)); col = mix(col*col, vec3(1.0, 0.42, 0.10), 0.30 + 0.3*exp(-i_c.y*9.0)); }
 #else
   if ((k >= 1.0 && k <= 3.0) || k == 8.0) { r = i_b.x*2.2; g = 0.25 + 0.75*min(i_c.y, 2.0); }
   else if (k == 0.0) { r = i_b.x*2.4; g = 3.0; }

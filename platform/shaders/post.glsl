@@ -10,7 +10,7 @@ uniform sampler2D u_tex;
 uniform vec2 u_texel;
 uniform float u_k;
 #ifdef DOWN
-vec3 s(float x, float y){ return min(texture(u_tex, v_uv + vec2(x, y)*u_texel).rgb, vec3(24.0)); }
+vec3 s(float x, float y){ vec3 c = min(texture(u_tex, v_uv + vec2(x, y)*u_texel).rgb, vec3(16.0)); float m = max(c.r, max(c.g, c.b)); return c*mix(1.0, smoothstep(0.10, 1.1, m), u_k); }   // the first level keeps only what is bright
 float kw(vec3 c){ return 1.0/(1.0 + u_k*max(c.r, max(c.g, c.b))); }
 void main(){  // 13 taps in five overlapping boxes; the first level weighs down single hot pixels
   vec3 a=s(-2.,2.),b=s(0.,2.),c=s(2.,2.),d=s(-2.,0.),e=s(0.,0.),f=s(2.,0.),g=s(-2.,-2.),h=s(0.,-2.),i=s(2.,-2.);
@@ -47,7 +47,7 @@ void main(){
       vec3 wd = vec3(w/r, 0.0); uv -= vec2(dot(wd, u_right)/u_aspect, dot(wd, u_up))*k*0.030; lens += u_shock[i].w*exp(-x*x);
     }
   }
-  vec2 o = q*(r2*u_ca + 0.010*min(lens, 1.0));
+  vec2 o = q*(r2*u_ca + 0.0035*min(lens, 1.0));
   vec3 c = hdr(uv);
   if (u_ca + lens > 0.0005) c = vec3(hdr(uv + o).r, c.g, hdr(uv - o).b);
   c *= 1.0 + 0.45*u_flash;
@@ -58,7 +58,8 @@ void main(){
   // tone map on the largest channel so that a pile of magenta stays magenta; only the very hottest goes white
   float m = max(c.r, max(c.g, c.b)) + 1e-5, t = 1.0 - exp(-m*1.10);
   c *= t/m;
-  c = mix(c, vec3(t), smoothstep(2.2, 11.0, m)*0.70);
+  c = mix(c, vec3(t), smoothstep(2.6, 9.0, m)*0.75);
+  c = c*c*(0.35*c + 0.0) + c*(1.0 - 0.35*c*c);                       // a little more punch above the middle
   c = pow(c, vec3(1.0/2.2));
   vec4 h = texture(u_hud, v_uv);
   c = c*(1.0 - 0.72*h.a) + h.rgb;

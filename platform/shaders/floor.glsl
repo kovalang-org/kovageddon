@@ -37,17 +37,17 @@ void main(){
   vec3 G = squash(light_at(v_p + away*3.0) + light_at(v_p + away*7.0)*0.6, 0.2);
   float minor = grid(v_p, 2.0, 0.040), major = grid(v_p, 8.0, 0.085);
   float near = exp(-dot(v_p - u_player, v_p - u_player)*0.012);
-  vec3 col = vec3(0.0030, 0.0046, 0.0120)*(0.7 + 0.6*tile + near);
+  vec3 col = vec3(0.0009, 0.0017, 0.0052)*(0.85 + 0.3*tile + 0.8*near);
   col += vec3(0.05, 0.10, 0.20)*slope*(0.25 + max(n.y, 0.0))*0.8;                // the ripple itself catches a cold sheen
-  col += L*(0.085 + 0.05*tile)*(0.35 + ndl) + G*(0.030 + 0.045*tile) + L*spec*0.16;
-  col += T*0.060;
+  col += L*(0.075 + 0.012*tile)*(0.25 + ndl) + G*(0.030 + 0.012*tile) + L*spec*0.16;
+  col += T*0.030;
   vec3 gc = vec3(0.0045, 0.014, 0.034)*(1.0 + near + 5.0*slope);
   col += minor*(gc*0.7 + L*0.14 + T*0.08) + major*(gc*2.2 + L*0.30 + T*0.20);
   float ed = r - u_arena, fe = fwidth(r), ang = atan(v_p.y, v_p.x);
   vec3 ec = mix(vec3(0.10, 0.62, 1.0), vec3(1.0, 0.12, 0.30), clamp(u_danger*0.6 + u_hurt, 0.0, 1.0));
   float ln = 1.0 - smoothstep(0.10, 0.10 + fe, abs(ed)), rim = 1.0 - smoothstep(0.05, 0.05 + fe, abs(ed - 1.35));
   float tick = smoothstep(0.30, 0.34, abs(fract(ang*u_arena/6.2832*0.5 + u_time*0.15) - 0.5))*step(0.4, ed)*step(ed, 1.0);
-  col += ec*(ln*1.9 + rim*0.5 + tick*0.5 + 0.10*exp(-abs(ed)*0.6)) + L*ln;
+  col += ec*(ln*1.05 + rim*0.22 + tick*0.25 + 0.045*exp(-abs(ed)*0.6)) + L*ln;
   o_col = vec4(col, 1.0);
 }
 #endif

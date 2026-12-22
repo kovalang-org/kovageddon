@@ -24,12 +24,18 @@ commit=$(cat kova-commit)
 rm -rf "$deps/kova-install"
 cd "$deps/kova"
 git checkout -q -B main "$commit" # the installer takes commits of `main` only
-python3 -B tools/gate/workflow.py seed # the public compiler that builds this one, and the compiler's dependency
 python3 -B - "$commit" --bootstrap-only --out "$deps/kova-install" <<'P'
-import runpy, sys
+import runpy, subprocess, sys
 sys.path[:0] = ['tools/gate', 'tools']
 import seed_build
-seed_build.PIN = seed_build.PUBLIC[seed_build.linux_host()].manifest  # the default is a private build of the same source
+# The public compiler that builds this one, and the one package it depends on. Kova's own default is a private build of the same source.
+seed_build.PIN = pin = seed_build.PUBLIC[seed_build.linux_host()].manifest
+try:
+    seed = seed_build.location(pin)
+except ValueError:
+    subprocess.run([sys.executable, '-B', 'tools/gate/workflow.py', 'seed'], check=True)
+else:
+    subprocess.run([sys.executable, '-I', '-S', 'tools/bootstrap/seed.py', 'deps', seed, pin], check=True)
 sys.argv[0] = 'tools/gate/verify_switch.py'
 runpy.run_path(sys.argv[0], run_name='__main__')
 P

@@ -229,8 +229,8 @@ static void update(float dt, float px, float py) {
         if (A.hold <= 0) { ev = A.held; n = A.held_n; A.held_n = 0; }
     } else {
         gdt = dt*clampf(slow, .05f, 1);
-        const bool starts = (in.btn & SWARM_BTN_START) || A.phase < 0;   // a slow frame must not eat into the new stage
-        double t0 = now_ms(); swarm_frame(A.game, starts ? fminf(dt, 1/60.0f) : dt, in.mx, in.my, in.ax, in.ay, in.btn); A.game_ms += (now_ms() - t0 - A.game_ms)*.05;
+        const bool starts = (in.btn & SWARM_BTN_START) || A.phase < 0;   // exactly one step: a slow frame must not eat into the new stage, and the intro needs enemies that have begun to grow
+        double t0 = now_ms(); swarm_frame(A.game, starts ? 1/60.0f : dt, in.mx, in.my, in.ax, in.ay, in.btn); A.game_ms += (now_ms() - t0 - A.game_ms)*.05;
         A.inst_n = (int)(swarm_instances(A.game, A.inst, MAX_INST*SWARM_INSTANCE_FLOATS)/SWARM_INSTANCE_FLOATS);
         swarm_hud(A.game, A.hud, SWARM_HUD_FLOATS);
         for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == SWARM_KIND_PLAYER) { A.ship_x = A.inst[i*10]; A.ship_y = A.inst[i*10 + 1]; break; }

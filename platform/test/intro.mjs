@@ -33,7 +33,7 @@ try {
   s = await st(); check('stage time stands still in the intro', s.intro > 0 && s.timeLeft === full, s.timeLeft);
   await key('KeyW', 1); s = await until(s => s.intro === 0); await wait(300); s = await st(); check('a key skips; held steering counts at once', s.ship[1] > 1, s.ship); await key('KeyW', 0);
 
-  s = await load('seed=1&stage=1'); s = await until(s => s.intro === 0); check('left alone it ends by itself with the stage time full', s.timeLeft > 29.7 && s.phase === 1, s.timeLeft);
+  s = await load('seed=1&stage=1'); check('a stage opened by its link has taken its first step, or its enemies have no size', s.intro > 0 && s.timeLeft < 30, s.timeLeft); s = await until(s => s.intro === 0); check('left alone it ends by itself with the stage time full', s.timeLeft > 29.7 && s.phase === 1, s.timeLeft);
 
   const skips = {
     'left click': [() => mouse('Pressed', 900, 300, 'left'), () => mouse('Released', 900, 300, 'left')], 'right click': [() => mouse('Pressed', 900, 300, 'right'), () => mouse('Released', 900, 300, 'right')],

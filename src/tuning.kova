@@ -18,6 +18,9 @@ const BLAST_GROW: f32 = 7.0
 // What is left of the blast when the core goes off by itself.
 const FORCED_REACH: f32 = 5.0
 const FORCED_ENERGY: f32 = 0.25
+// The same in Zen, as the charge it is worth.
+const ZEN_FORCED: f32 = 0.6
+const ZEN_FORCED_ENERGY: f32 = 0.8
 
 // An enemy this near notices the player and follows; far behind, it gives up.
 const NOTICE: f32 = 26.0

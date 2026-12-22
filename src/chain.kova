@@ -15,7 +15,11 @@ fn (g: mut Game)->detonate(charge: f32, forced: bool) {
     let y: f32 = g.player.y
     let reach: f32
     let energy: f32
-    if forced {
+    if forced && g.zen {
+        // Nobody loses in Zen, so even the end goes off with a bang.
+        reach = blast_radius(ZEN_FORCED)
+        energy = ZEN_FORCED_ENERGY
+    } else if forced {
         reach = FORCED_REACH
         energy = FORCED_ENERGY
     } else {

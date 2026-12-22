@@ -45,7 +45,7 @@ static struct {
     int w, h, sw, sh, levels;
     GLenum hdr_i, hdr_f, hdr_t;
     float *sorted; int cap;
-    int first[KINDS + 1];
+    int first[KINDS + 1], seen[KINDS];      // within each kind, those in view come first
     float trail[TRAIL][2]; int trail_n; float trail_t;
     View v; Mat vp; float eye[3], right[3], up[3], fwd[3], tan_half, px_world;
     char desc[256];
@@ -385,14 +385,21 @@ void render_unproject(float px, float py, float *x, float *y) {
 }
 
 // ---- frame
+// Whether any of a solid can be in the picture: mirrored, lifted by a wave, or trailing its tail.
+static bool in_view(const float *p) {
+    const float *m = R.vp.m; float rad = 4*p[4] + 3.5f, fy = 1/R.tan_half, fx = fy*(float)R.h/(float)R.w;
+    float x = m[0]*p[0] + m[4]*p[1] + m[8]*p[2] + m[12], y = m[1]*p[0] + m[5]*p[1] + m[9]*p[2] + m[13], w = m[3]*p[0] + m[7]*p[1] + m[11]*p[2] + m[15] + rad;
+    return fabsf(x) <= w + rad*fx && fabsf(y) <= w + rad*fy;
+}
 static void sort_instances(const float *in, int n) {
     if (n > R.cap) { R.cap = n + n/2 + 1024; R.sorted = realloc(R.sorted, (size_t)R.cap*ROW); }
     int cnt[KINDS] = {0};
     for (int i = 0; i < n; i++) { int k = (int)in[i*INST + 5]; if (k >= 0 && k < KINDS) cnt[k]++; }
     R.first[0] = 0;
     for (int k = 0; k < KINDS; k++) R.first[k + 1] = R.first[k] + cnt[k];
-    int at[KINDS]; memcpy(at, R.first, sizeof at);
-    for (int i = 0; i < n; i++) { int k = (int)in[i*INST + 5]; if (k >= 0 && k < KINDS) memcpy(R.sorted + INST*at[k]++, in + i*INST, ROW); }
+    int at[KINDS], end[KINDS]; memcpy(at, R.first, sizeof at); memcpy(end, R.first + 1, sizeof end);
+    for (int i = 0; i < n; i++) { const float *p = in + i*INST; int k = (int)p[5]; if (k >= 0 && k < KINDS) memcpy(R.sorted + INST*(in_view(p) ? at[k]++ : --end[k]), p, ROW); }
+    for (int k = 0; k < KINDS; k++) R.seen[k] = at[k] - R.first[k];
 }
 static void common_maps(GLuint p) {
     utex(p, "u_light", 0, R.light_t.tex); utex(p, "u_trail", 1, R.trail_tex.tex); utex(p, "u_wave", 2, R.wave_t2[R.wave_at < 0 ? 0 : R.wave_at].tex);
@@ -402,17 +409,14 @@ static void scene_uniforms(GLuint p) {
     glUseProgram(p); glUniformMatrix4fv(loc(p, "u_vp"), 1, GL_FALSE, R.vp.m); glUniform3fv(loc(p, "u_eye"), 1, R.eye);
     u1(p, "u_time", R.v.time); u1(p, "u_px", R.px_world); u1(p, "u_arena", R.v.arena);
 }
-static void draw_quads(int kind_a, int kind_b) {
-    int first = R.first[kind_a], n = R.first[kind_b + 1] - first;
-    if (n <= 0) return;
-    glBindVertexArray(R.vao_quad); instance_attribs(first); glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
-}
+static void quads(int first, int n) { if (n > 0) { glBindVertexArray(R.vao_quad); instance_attribs(first); glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n); } }
+static void draw_quads(int kind_a, int kind_b) { quads(R.first[kind_a], R.first[kind_b + 1] - R.first[kind_a]); }
 static void full_quad(void) { glBindVertexArray(R.vao_quad); glBindBuffer(GL_ARRAY_BUFFER, R.vbo_inst); instance_attribs(0); glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1); }
 static void draw_shapes(bool mirror) {
     scene_uniforms(R.shape); common_maps(R.shape); u1(R.shape, "u_mirror", mirror);
     glBindVertexArray(R.vao_shape);
     for (int k = 0; k < KINDS; k++) {
-        int n = R.first[k + 1] - R.first[k];
+        int n = R.seen[k];
         if (!R.mesh[k].count || !n || (mirror && k == KIND_SHARD)) continue;
         instance_attribs(R.first[k]);
         glDrawArraysInstanced(GL_TRIANGLES, R.mesh[k].first, R.mesh[k].count, n);
@@ -560,7 +564,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     scene_uniforms(R.ring); u1(R.ring, "u_gain", 1/(1 + (float)nr*.012f));
     draw_quads(SWARM_KIND_RING, SWARM_KIND_RING);
     u1(R.ring, "u_gain", 1); draw_quads(SWARM_KIND_CHARGE, SWARM_KIND_CHARGE);
-    if (R.q.tails) { scene_uniforms(R.tail); common_maps(R.tail); u1(R.tail, "u_gain", 1); draw_quads(SWARM_KIND_CHASER, SWARM_KIND_BRUTE); draw_quads(SWARM_KIND_SHIELDED, SWARM_KIND_SHIELDED); }
+    if (R.q.tails) { scene_uniforms(R.tail); common_maps(R.tail); u1(R.tail, "u_gain", 1); for (int k = SWARM_KIND_CHASER; k <= SWARM_KIND_SHIELDED; k++) if (k <= SWARM_KIND_BRUTE || k == SWARM_KIND_SHIELDED) quads(R.first[k], R.seen[k]); }
     mark(5);
     glDepthRangef(0, .4f);
     scene_uniforms(R.spark); u1(R.spark, "u_gain", .20f + .80f/(1 + (float)ns*.0011f));

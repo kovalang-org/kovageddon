@@ -1,0 +1,388 @@
+//! Everything a game is likely to use, each group behind one export. The C
+//! driver prints what they return; native and wasm32 must agree.
+
+import std
+import std::math
+import std::ptr
+
+struct Body {
+    x: f32,
+    y: f32,
+    id: u64,
+    name: String,
+    tags: List<u16>,
+}
+
+struct Spawn {
+    label: u8,
+    count: u32,
+    delay: f64,
+    shape: Shape,
+}
+
+enum Shape implements std::Equality {
+    Dot,
+    Circle {
+        radius: f32,
+    },
+    Box {
+        w: f32,
+        h: f32,
+        turns: i64,
+    },
+}
+
+enum Tree {
+    Leaf {
+        value: i64,
+    },
+    Node {
+        left: indirect Tree,
+        right: indirect Tree,
+    },
+}
+
+const NAMES: [4]String = ["red", "gr\"een", "", "bl\u{fc}e"]
+const WAVES: [3]Spawn = [
+    Spawn{ label: 'a', count: 3, delay: 0.5, shape: Shape.Dot },
+    Spawn{ label: 'b', count: 70000, delay: 1.25, shape: Shape.Circle{ radius: 2.5 } },
+    Spawn{ label: 'c', count: 9, delay: -3.0, shape: Shape.Box{ w: 1.0, h: 2.0, turns: -7 } },
+]
+
+struct Rule {
+    name: String,
+    apply: fn(i64, i64) i64,
+}
+
+fn add(a: i64, b: i64) i64 {
+    return a +% b
+}
+
+fn twist(a: i64, b: i64) i64 {
+    return (a ^ b) *% 31
+}
+
+struct Stack<T> {
+    items: List<T>,
+}
+
+fn (s: mut Stack<T>)->push(x: own T) {
+    s.items->push(own x)
+}
+
+fn (s: mut Stack<T>)->pop() ?T {
+    return s.items->pop()
+}
+
+struct World {
+    bodies: List<Body>,
+    grid: List<List<u32>>,
+    names: Map<String, u64>,
+    cells: Map<u64, List<u32>>,
+    log: String,
+    rng: u64,
+    last: ?String,
+}
+
+fn (w: mut World)->next() u64 {
+    w.rng ^= w.rng << 13
+    w.rng ^= w.rng >> 7
+    w.rng ^= w.rng << 17
+    return w.rng *% 0x2545F4914F6CDD1D
+}
+
+fn mix(h: u64, x: u64) u64 {
+    return (math::rotate_left(h, 9) ^ x) *% 0x9E3779B97F4A7C15
+}
+
+fn mix_text(h: u64, s: String) u64 {
+    var out: u64 = mix(h, u64(s.len()))
+    for b in s.bytes() {
+        out = mix(out, u64(b))
+    }
+    return out
+}
+
+export fn probe_new(seed: u64) World {
+    return World{
+        bodies: List<Body>.new(),
+        grid: List<List<u32>>.new(),
+        names: Map<String, u64>.new(),
+        cells: Map<u64, List<u32>>.new(),
+        log: "",
+        rng: seed | 1,
+        last: null,
+    }
+}
+
+export fn probe_free(w: own World) {}
+
+// Lists of structs that own, grown and shrunk, and lists of lists.
+export fn probe_lists(w: mut World, n: u64) u64 {
+    for i in 0..<n {
+        let r: u64 = w->next()
+        var tags = List<u16>.new()
+        for k in 0..<(r % 5) {
+            tags->push(u16.wrap(r >> (k * 8)))
+        }
+        w.bodies->push(
+            Body{
+                x: f32(i64(r % 2000) - 1000) * 0.25,
+                y: f32(i) / 3.0,
+                id: i,
+                name: "b${i}",
+                tags: own tags,
+            },
+        )
+    }
+    for w.grid.len() < 64 {
+        w.grid->push(List<u32>.new())
+    }
+    for i, b in w.bodies {
+        w.grid[usize(b.id * 7 % 64)]->push(u32(i))
+    }
+    w.bodies->keep_where(fn(b: Body) bool {
+        return b.id % 3 != 1
+    })
+    w.bodies->sort_by(fn(a: Body, b: Body) bool {
+        return a.x < b.x || (a.x == b.x && a.id < b.id)
+    })
+    var h: u64 = u64(w.bodies.len())
+    for b in w.bodies {
+        h = mix(mix(h, b.id), u64(f32.to_bits(b.x) ^ f32.to_bits(b.y)))
+        h = mix_text(h, b.name)
+        for t in b.tags {
+            h = mix(h, u64(t))
+        }
+    }
+    for cell in w.grid {
+        h = mix(h, u64(cell.len()))
+        for x in cell {
+            h = mix(h, u64(x))
+        }
+    }
+    let copy: List<List<u32>> = w.grid.clone()
+    w.grid->clear()
+    return mix(h, u64(copy[5].len()))
+}
+
+// Interpolation of every kind of number, then the text itself, to C's buffer.
+export fn probe_text(w: mut World, out: ?Ptr<u8>, out_len: u64) u64 {
+    let tiny: f64 = 1.0 / 3.0
+    let single: f32 = 0.1
+    let some: ?i32 = i32.parse("-4")
+    w.log = ""
+    for i, name in NAMES {
+        w.log->append("${i}:${name}|")
+    }
+    w.log->append("${u64.MAX} ${i64.MIN} ${tiny} ${single} ${tiny:.3} ${u32(255):x} ${true} ")
+    w.log->append(
+        "[${"ab":>6}] [${u32(42):08}] ${1e300} ${f64(1e21)} ${some == null} ${w.bodies.len()}",
+    )
+    if w.log.contains("0.333") && w.log.starts_with("0:red") {
+        let at: usize = w.log.index_of("0.1") ?? 0
+        w.log->append(" found@${at}")
+    }
+    for part in "a,bb,,ccc".split(",") {
+        w.log->append("<${part}>")
+    }
+    w.log->append(" ${i64.parse("-918") ?? 0} ${f64.parse("6.02e23") ?? 0.0}")
+    w.last = w.log.clone()
+    if out == null {
+        return 0
+    }
+    var n: u64 = 0
+    for b in w.log.bytes() {
+        if n == out_len {
+            break
+        }
+        ptr::write(ptr::add(out, usize(n)), b)
+        n += 1
+    }
+    return n
+}
+
+export fn probe_maps(w: mut World, n: u64) u64 {
+    for i in 0..<n {
+        let r: u64 = w->next()
+        w.names->put("key${r % 500}", i)
+        let cell: u64 = r % 97
+        if !w.cells.contains(cell) {
+            w.cells->put(cell, List<u32>.new())
+        }
+        let list: ?mut List<u32> = mut w.cells->get(cell)
+        if list != null {
+            list->push(u32(i))
+        }
+    }
+    for i in 0..<100 {
+        w.names->remove("key${i * 3}")
+    }
+    var h: u64 = u64(w.names.len())
+    for e in w.names.entries() {
+        h = mix(mix_text(h, e.key), e.value)
+    }
+    for e in w.cells.entries() {
+        h = mix(mix(h, e.key), u64(e.value.len()))
+    }
+    return mix(h, w.names.get("key4") ?? 77)
+}
+
+fn (s: Shape).area() f32 {
+    match s {
+        Shape.Dot => return 0.0
+        Shape.Circle => return 3.0 * s.radius * s.radius
+        Shape.Box => return s.w * s.h + f32(s.turns)
+    }
+}
+
+fn grow(depth: u32, seed: i64) Tree {
+    if depth == 0 {
+        return Tree.Leaf{ value: seed }
+    }
+    return Tree.Node{ left: grow(depth - 1, seed * 2), right: grow(depth - 1, seed * 2 + 1) }
+}
+
+fn (t: Tree).sum() i64 {
+    match t {
+        Tree.Leaf => return t.value
+        Tree.Node => return t.left.sum() - 3 * t.right.sum()
+    }
+}
+
+export fn probe_enums(w: World, out: ?Ptr<f32>, out_len: u64) i64 {
+    var shapes: List<Shape> = List<Shape>.new()
+    for wave in WAVES {
+        shapes->push(wave.shape)
+    }
+    shapes->push(Shape.Circle{ radius: f32(w.bodies.len()) })
+    if out != null {
+        for i, s in shapes {
+            if u64(i) < out_len {
+                ptr::write(ptr::add(out, i), s.area())
+            }
+        }
+    }
+    let t: Tree = grow(9, 1)
+    var total: i64 = t.sum()
+    for wave in WAVES {
+        total += i64(wave.count) + i64(wave.label) + i64(wave.delay * 4.0)
+        if wave.shape == Shape.Dot {
+            total += 1000000
+        }
+    }
+    return total
+}
+
+fn fold(xs: []i64, start: i64, f: fn(i64, i64) i64) i64 {
+    var acc: i64 = start
+    for x in xs {
+        acc = f(acc, x)
+    }
+    return acc
+}
+
+export fn probe_calls(n: u64) i64 {
+    let rules: [2]Rule = [Rule{ name: "add", apply: add }, Rule{ name: "twist", apply: twist }]
+    var xs = List<i64>.new()
+    for i in 0..<n {
+        xs->push(i64(i) * 3 - 40)
+    }
+    var out: i64 = 0
+    for rule in rules {
+        let apply: fn(i64, i64) i64 = rule.apply
+        out = out *% 7 +% fold(xs, i64(rule.name.len()), apply)
+    }
+    let bias: i64 = out % 1000
+    out = (
+        out
+        +% fold(xs, 1, fn(a: i64, x: i64) i64 {
+            return a +% x *% bias
+        })
+    )
+    var words = Stack<String>{ items: List<String>.new() }
+    var nums = Stack<f32>{ items: List<f32>.new() }
+    for x in xs {
+        words->push("${x}")
+        nums->push(f32(x) * 0.5)
+    }
+    for let word = words->pop() {
+        let num: f32 = nums->pop() ?? 0.0
+        out = out *% 5 +% i64(word.len()) +% i64(num)
+    }
+    return out
+}
+
+#c(never_blocks)
+export fn probe_visit(w: World, f: export fn(?AnyPtr, u64, f32), ctx: ?AnyPtr) {
+    for b in w.bodies {
+        if b.id % 2000 == 0 {
+            ptr::call(f, ctx, b.id, b.x)
+        }
+    }
+}
+
+// Floats to C's buffer. Returns how many.
+export fn probe_floats(w: World, out: ?Ptr<f32>, out_len: u64) u64 {
+    if out == null {
+        return 0
+    }
+    var n: u64 = 0
+    for i, b in w.bodies {
+        if n + 4 > out_len {
+            break
+        }
+        let a: f64 = f64(b.x) * 0.01 + f64(i)
+        let at: usize = usize(n)
+        ptr::write(ptr::add(out, at), f32(math::sin(a)))
+        ptr::write(ptr::add(out, at + 1), f32(math::cos(a) * math::exp(-a * 0.01)))
+        ptr::write(ptr::add(out, at + 2), math::sqrt(math::abs(b.x)) + math::floor(b.y))
+        ptr::write(ptr::add(out, at + 3), f32(math::atan2(a, 2.0) + math::pow(1.01, a)))
+        n += 4
+    }
+    return n
+}
+
+// The exact bits of a chain of f64 operations.
+export fn probe_double(steps: u64) u64 {
+    var x: f64 = 0.7
+    var y: f64 = 1.3
+    var h: u64 = 0
+    for i in 0..<steps {
+        x = math::sin(x * 3.1 + y) + math::sqrt(math::abs(y)) - x % 0.37
+        y = math::cos(y - x) * 1.7 + f64(i) * 1e-3 + math::round(x * 8.0) / 8.0
+        h = mix(h, f64.to_bits(x) ^ f64.to_bits(y))
+    }
+    return h
+}
+
+export fn probe_bits(a: u64, b: i32) u64 {
+    let small = u8.wrap(a)
+    var h: u64 = mix(a, u64(small +% 200))
+    h = mix(h, u64(u32.wrap(a) << 5) | u64(u16.wrap(a) >> 3))
+    h = mix(h, u64.wrap(i64(b) >> 3))
+    h = mix(h, u64(u32.wrap(b *% 65537)))
+    h = mix(h, u64(math::rotate_right(u32.wrap(a), 11)))
+    h = mix(h, u64.wrap(i64(i32.MIN +% b) / 7))
+    h = mix(h, u64.wrap(i64(b % 10)))
+    let sum: ?u8 = u8.checked(b)
+    return mix(h, u64(sum ?? 99))
+}
+
+// Each stops the program its own way.
+export fn probe_panic(w: World, kind: u32, n: u64) u64 {
+    let xs: [3]u32 = [1, 2, 3]
+    match kind {
+        0 => return u64(w.bodies[usize(n)].id)
+        1 => return u64(u32(n) * 4000000)
+        2 => return u64(xs[0..<usize(n)].len())
+        3 => panic("asked for ${n} at ${w.bodies.len()}")
+        4 => return 100 / (n - 5000)
+        5 => return u64(u8(n))
+        6 => {
+            let huge = List<u64>.filled(usize(n) << 45, 0)
+            return u64(huge.len())
+        }
+        _ => return n - 1000000
+    }
+}

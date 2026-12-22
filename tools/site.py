@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build what play.kovalang.org serves into build/site/: this game in its own folder, and `/` leading to it."""
+"""Build what games.kovalang.org serves into build/site/: this game in its own folder, and `/` leading to it."""
 import shutil
 import subprocess
 import sys

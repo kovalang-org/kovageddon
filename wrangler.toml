@@ -1,8 +1,8 @@
-# https://play.kovalang.org/kovageddon/: tools/site.py, then `wrangler deploy`.
-# Another game is a Worker of its own, from its own repository, with the route "play.kovalang.org/NAME/*": a route goes before this domain.
+# https://games.kovalang.org/kovageddon/: tools/site.py, then `wrangler deploy`.
+# Another game is a Worker of its own, from its own repository, with the route "games.kovalang.org/NAME/*": a route goes before this domain.
 name = "kovageddon"
 compatibility_date = "2026-03-01"
-routes = [{ pattern = "play.kovalang.org", custom_domain = true }]
+routes = [{ pattern = "games.kovalang.org", custom_domain = true }]
 
 [assets]
 directory = "build/site"

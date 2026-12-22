@@ -11,7 +11,7 @@ import argparse, os, pathlib, shutil, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLATFORM, RAYLIB, EMSDK = ROOT/'platform', ROOT/'.deps/raylib/src', ROOT/'.deps/emsdk'
 MODULES = ['rcore', 'rshapes', 'rtextures', 'rtext', 'raudio']
-SOURCES = ['main', 'render', 'fx', 'hud', 'audio']
+SOURCES = ['main', 'render', 'fx', 'hud', 'guide', 'audio']
 
 
 def run(cmd, **kw):

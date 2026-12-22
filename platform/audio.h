@@ -1,7 +1,7 @@
 #ifndef SWARM_AUDIO_H
 #define SWARM_AUDIO_H
 #include <stdbool.h>
-typedef enum { SND_POP, SND_BOOM, SND_DASH, SND_HURT, SND_PICKUP, SND_FAIL, SND_CLEAR, SND_MILESTONE, SND_START, SND_TARGET, SND_KICK, SND_HAT, SND_BASS, SND_ARP, SND_CLAP, SND_COUNT } Snd;
+typedef enum { SND_POP, SND_BOOM, SND_DASH, SND_HURT, SND_PICKUP, SND_FAIL, SND_CLEAR, SND_MILESTONE, SND_START, SND_TARGET, SND_TITLE, SND_TICK, SND_DROP, SND_KICK, SND_HAT, SND_BASS, SND_ARP, SND_CLAP, SND_COUNT } Snd;
 void audio_init(void);                          // builds the samples; opens no device
 void audio_open(void);                          // starts playing through raylib
 void audio_play(Snd s, float gain, float rate, float pan, float delay);

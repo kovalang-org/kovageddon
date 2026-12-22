@@ -15,7 +15,7 @@ typedef struct { float *d; int n; } Sample;
 typedef struct { int snd; float gain, rate, pan, delay; } Cmd;
 typedef struct { int snd; double pos; float rate, l, r; int wait; unsigned age; } Voice;
 static Sample smp[SND_COUNT];
-static const int LIMIT[SND_COUNT] = { [SND_POP]=16, [SND_BOOM]=2, [SND_DASH]=2, [SND_HURT]=2, [SND_PICKUP]=3, [SND_FAIL]=1, [SND_CLEAR]=1, [SND_MILESTONE]=2, [SND_START]=1, [SND_TARGET]=1, [SND_KICK]=2, [SND_HAT]=3, [SND_BASS]=3, [SND_ARP]=5, [SND_CLAP]=2 };
+static const int LIMIT[SND_COUNT] = { [SND_POP]=16, [SND_BOOM]=2, [SND_DASH]=2, [SND_HURT]=2, [SND_PICKUP]=3, [SND_FAIL]=1, [SND_CLEAR]=1, [SND_MILESTONE]=2, [SND_START]=1, [SND_TARGET]=1, [SND_TITLE]=1, [SND_TICK]=3, [SND_DROP]=1, [SND_KICK]=2, [SND_HAT]=3, [SND_BASS]=3, [SND_ARP]=5, [SND_CLAP]=2 };
 static Cmd queue[QUEUE]; static atomic_uint head, tail;
 static Voice voice[VOICES]; static unsigned age;
 static _Atomic int a_scene; static _Atomic float a_tension, a_charge, a_slow, a_hush; static _Atomic bool a_mute;
@@ -40,6 +40,11 @@ void audio_init(void) {
     EACH(SND_MILESTONE, .5f) { float s = sinf(TAU*880*t) + sinf(TAU*1318.5f*t) + .5f*sinf(TAU*1760*t); d[i] = s*expf(-t*8)*(1 - expf(-t*300)); } norm(SND_MILESTONE, .35f);
     EACH(SND_START, .7f) { p += (110 + 900*t*t)/RATE; lp += (saw(p) + saw(p*1.5f) - lp)*(.05f + .4f*t); d[i] = lp*(t < .55f ? t/.55f : (0.7f - t)/.15f); } norm(SND_START, .45f);
     EACH(SND_TARGET, 1.4f) { static const float f[4] = { 440, 659.3f, 880, 1318.5f }; float s = 0; for (int j = 0; j < 4; j++) s += sinf(TAU*f[j]*t) + .4f*sinf(TAU*f[j]*2.003f*t); d[i] = s*expf(-t*3.2f)*(1 - expf(-t*500)) + noise()*expf(-t*18)*1.2f; } norm(SND_TARGET, .6f);
+    // the title: a hit, and under it a chord that climbs until play begins
+    EACH(SND_TITLE, 2.4f) { static const float f[4] = { 55, 110, 164.8f, 220 }; float s = 0, up = t/2.4f; for (int j = 0; j < 4; j++) s += saw(f[j]*t) + saw(f[j]*1.006f*t); p += (180 + 1500*up*up*up)/RATE; lp += (s + 1.5f*up*saw(p) - lp)*(.015f + .30f*expf(-t*5) + .22f*up*up);
+        d[i] = tanhf(.35f*lp*(expf(-t*2.6f) + .55f*up*up) + 1.5f*sinf(TAU*(48*t + 3.2f*(1 - expf(-t*20))))*expf(-t*4.5f) + noise()*expf(-t*45)*.6f); } norm(SND_TITLE, .7f);
+    EACH(SND_TICK, .045f) { p += (1250 + 900*expf(-t*200))/RATE; d[i] = (sinf(TAU*p) + .4f*sinf(TAU*2.01f*p))*expf(-t*95); } norm(SND_TICK, .4f);
+    EACH(SND_DROP, 1.3f) { p += (36 + 190*expf(-t*7))/RATE; lp += (noise() - lp)*(.02f + .4f*expf(-t*9)); d[i] = tanhf(2.2f*sinf(TAU*p)*expf(-t*2.8f) + 1.8f*lp*expf(-t*6)); } norm(SND_DROP, .85f);
     EACH(SND_KICK, .32f) { p += (44 + 150*expf(-t*38))/RATE; d[i] = tanhf(1.8f*sinf(TAU*p))*expf(-t*11) + noise()*expf(-t*400)*.4f; } norm(SND_KICK, .8f);
     EACH(SND_HAT, .07f) { float x = noise(); lp += (x - lp)*.55f; d[i] = (x - lp)*expf(-t*70); } norm(SND_HAT, .3f);
     EACH(SND_CLAP, .22f) { float x = noise(); lp += (x - lp)*.35f; lp2 += (lp - lp2)*.08f; d[i] = (lp - lp2)*(expf(-t*24) + (t < .03f ? .7f*expf(-fmodf(t, .01f)*300) : 0)); } norm(SND_CLAP, .45f);
@@ -132,6 +137,7 @@ void audio_render(float *out, unsigned frames) {
 static void callback(void *buf, unsigned frames) { audio_render(buf, frames); }
 void audio_open(void) {
     if (opened) return;
-    opened = true; InitAudioDevice(); if (!IsAudioDeviceReady()) return;
+    opened = true; atomic_store_explicit(&tail, atomic_load(&head), memory_order_release);   // not what the demo piled up in silence
+    InitAudioDevice(); if (!IsAudioDeviceReady()) return;
     SetAudioStreamBufferSizeDefault(1024); stream = LoadAudioStream(RATE, 32, 2); SetAudioStreamCallback(stream, callback); PlayAudioStream(stream);
 }

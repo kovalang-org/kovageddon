@@ -2,11 +2,18 @@
 #define SWARM_HUD_H
 #include "render.h"
 #define HUD_MAX_SEGS 6000
+// The stage intro, in seconds: the count runs, the camera pushes in, play begins.
+#define INTRO 2.35f
+#define INTRO_COUNT .28f
+#define INTRO_COUNTED 1.05f
+#define INTRO_PUSH 1.60f
+enum { DEVICE_COMPUTER, DEVICE_TOUCH, DEVICE_PAD };   // what the player used last
 typedef struct {
     int w, h; float time, dt;
     const float *hud;           // SWARM_HUD_*
     int daily; bool is_daily; int seed;
-    bool touch, touch_seen, web, muted, paused;
+    int device; bool muted, paused;
+    float intro; int intro_foes; bool in_intro;   // seconds into the stage intro, and how many enemies it has shown
     float stick[4]; bool stick_on;      // origin and thumb, pixels
     int best_stage; float best_pct; bool new_best;
 } HudIn;

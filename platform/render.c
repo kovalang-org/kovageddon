@@ -447,6 +447,18 @@ static void draw_halos(void) {
     glDrawArrays(GL_TRIANGLES, 0, hvn);
 }
 
+// What each pass costs on the GPU, for --perf. Desktop only.
+#ifndef __EMSCRIPTEN__
+double render_ms[PASSES]; bool render_timed; static GLuint marks[PASSES + 1];
+static void mark(int i) { if (!render_timed) return; if (!marks[0]) glGenQueries(PASSES + 1, marks); glQueryCounter(marks[i], GL_TIMESTAMP); }
+void render_timing(void) {
+    GLuint64 t[PASSES + 1]; for (int i = 0; i <= PASSES; i++) glGetQueryObjectui64v(marks[i], GL_QUERY_RESULT, &t[i]);
+    for (int i = 0; i < PASSES; i++) render_ms[i] = (double)(t[i + 1] - t[i])/1e6;
+}
+#else
+#define mark(i) ((void)0)
+#endif
+
 void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count, bool to_image) {
     const View *v = &R.v;
     float half = v->arena*1.12f + 2;
@@ -456,6 +468,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glDisable(GL_BLEND); glBlendEquation(GL_FUNC_ADD);
 
+    mark(0);
     // waves: fixed 60 Hz steps, slowed with the game
     if (R.wave_at >= 0) {
         R.wave_t = fminf(R.wave_t + v->dt*60, 4); glViewport(0, 0, WAVE_SIZE, WAVE_SIZE); glUseProgram(R.wave);
@@ -480,6 +493,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     glUseProgram(R.trailp); u1(R.trailp, "u_half", half); u1(R.trailp, "u_gain", 1 - keep); glBlendFunc(GL_ONE, GL_ONE);
     draw_quads(0, SWARM_KIND_SPARK); draw_quads(SWARM_KIND_SHIELDED, SWARM_KIND_SHIELDED); draw_quads(KIND_FIRE, KIND_FIRE);
 
+    mark(1);
     // scene
     glBindFramebuffer(GL_FRAMEBUFFER, R.ms_fbo ? R.ms_fbo : R.scene.fbo); glViewport(0, 0, R.sw, R.sh);
     glClearColor(world.sky[0], world.sky[1], world.sky[2], 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -493,24 +507,30 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     scene_uniforms(R.floorp); common_maps(R.floorp); u3(R.floorp, "u_c_floor", world.floor); u3(R.floorp, "u_c_sheen", world.sheen); u3(R.floorp, "u_c_grid", world.grid); u3(R.floorp, "u_c_rim", world.rim);
     u1(R.floorp, "u_danger", v->danger); u1(R.floorp, "u_hurt", v->hurt); u2(R.floorp, "u_player", v->player_on ? v->player_x : 1e4f, v->player_y);
     glBindVertexArray(R.vao_floor); glDrawElements(GL_TRIANGLES, R.floor_n, GL_UNSIGNED_SHORT, 0);
+    mark(2);
     if (R.q.mirror) {
         glClear(GL_DEPTH_BUFFER_BIT); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); draw_shapes(true);
     }
     glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glClear(GL_DEPTH_BUFFER_BIT);
+    mark(3);
     int nr = R.first[SWARM_KIND_RING + 1] - R.first[SWARM_KIND_RING], ns = R.first[SWARM_KIND_SPARK + 1] - R.first[SWARM_KIND_SPARK], nf = R.first[KIND_FIRE + 1] - R.first[KIND_FIRE];
     scene_uniforms(R.ring); u1(R.ring, "u_gain", 1/(1 + (float)nr*.012f));
     draw_quads(SWARM_KIND_RING, SWARM_KIND_RING);
     u1(R.ring, "u_gain", 1); draw_quads(SWARM_KIND_CHARGE, SWARM_KIND_CHARGE);
     if (R.q.tails) { scene_uniforms(R.tail); common_maps(R.tail); u1(R.tail, "u_gain", 1); draw_quads(SWARM_KIND_CHASER, SWARM_KIND_BRUTE); draw_quads(SWARM_KIND_SHIELDED, SWARM_KIND_SHIELDED); }
+    mark(4);
     glEnable(GL_DEPTH_TEST); glDisable(GL_BLEND);
     draw_shapes(false);
+    mark(5);
     glEnable(GL_BLEND); glDepthMask(GL_FALSE);
     scene_uniforms(R.spark); u1(R.spark, "u_gain", .20f + .80f/(1 + (float)ns*.0011f));
     draw_quads(SWARM_KIND_SPARK, SWARM_KIND_SPARK);
+    mark(6);
     glDisable(GL_DEPTH_TEST);
     scene_uniforms(R.fire); glUniform3fv(loc(R.fire, "u_right"), 1, R.right); glUniform3fv(loc(R.fire, "u_up"), 1, R.up); u1(R.fire, "u_gain", 1/(1 + (float)nf*.0012f));
     draw_quads(KIND_FIRE, KIND_FIRE);
+    mark(7);
     scene_uniforms(R.dust); u3(R.dust, "u_c_dust", world.dust); glBlendFunc(GL_ONE, GL_ONE);
     glBindVertexArray(R.vao_back); glDisableVertexAttribArray(1); glBindBuffer(GL_ARRAY_BUFFER, R.vbo_quad); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, 0);
     glBindBuffer(GL_ARRAY_BUFFER, R.vbo_back); glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 16, (const char *)0 + PILLARS*16);
@@ -522,6 +542,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
         glBlitFramebuffer(0, 0, R.sw, R.sh, 0, 0, R.sw, R.sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
 
+    mark(8);
     // bloom
     glUseProgram(R.down); Target *src = &R.scene;
     for (int i = 0; i < R.levels; i++) {
@@ -536,6 +557,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
         full_quad();
     }
 
+    mark(9);
     // HUD layer
     glBindFramebuffer(GL_FRAMEBUFFER, R.hudt.fbo); glViewport(0, 0, R.w, R.h); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT);
     if (hud_count > 0) {
@@ -557,6 +579,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     glUniform3fv(loc(p, "u_eye"), 1, R.eye); glUniform3fv(loc(p, "u_fwd"), 1, R.fwd); glUniform3fv(loc(p, "u_right"), 1, R.right); glUniform3fv(loc(p, "u_up"), 1, R.up); u1(p, "u_tan", R.tan_half);
     glUniform1i(loc(p, "u_shocks"), R.q.refract ? fx.shocks : 0); if (fx.shocks) glUniform4fv(loc(p, "u_shock"), fx.shocks, fx.shock);
     full_quad();
+    mark(10);
     glActiveTexture(GL_TEXTURE0); glBindVertexArray(0); glUseProgram(0);
 }
 

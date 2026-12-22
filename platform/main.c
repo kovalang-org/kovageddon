@@ -34,7 +34,7 @@ static struct {
     int quality, best_stage, view_w, view_h; float best_pct; bool new_best, fixed_quality;
     double cpu_ms, frame_ms, game_ms; int frames;
     // test hooks
-    const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized, card; int w, h, bench, press_n; float press[16];
+    const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized, card, perf; int w, h, bench, press_n; float press[16];
     FILE *wavf; float peak; double pcm_done; long pcm_n; float wavbuf[8192];
     float web[24];              // written by the page's pointer handlers
     const IntroTimes *times; bool fresh;                             // fresh: a round was started outside swarm_frame, so take exactly one step
@@ -454,8 +454,8 @@ static void args(int argc, char **argv) {
         else if (ARG("--at")) { i++; for (const char *p = v; *p && A.at_n < 32;) { A.at[A.at_n++] = strtof(p, (char **)&p); if (*p == ',') p++; else break; } }
         else if (ARG("--seed")) { A.seed = strtoull(v, NULL, 10); A.is_daily = false; A.seeded = true; i++; } else if (ARG("--auto")) A.auto_play = true; else if (ARG("--stage")) { A.stage = atoi(v); i++; } else if (ARG("--zen")) { A.zen = atoi(v); if (A.zen < 1) A.zen = 1; i++; } else if (ARG("--title")) A.title = true;
         else if (ARG("--size")) { if (sscanf(v, "%dx%d", &A.w, &A.h) == 2) A.sized = true; i++; } else if (ARG("--quality")) { A.quality = atoi(v); A.fixed_quality = true; i++; }
-        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true;
-        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
+        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.device = DEVICE_TOUCH; else if (ARG("--pad")) A.device = DEVICE_PAD; else if (ARG("--no-intro")) A.no_intro = true; else if (ARG("--card")) A.card = true; else if (ARG("--perf")) A.perf = A.offline = true;
+        else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--perf]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
     }
 }
 
@@ -472,12 +472,29 @@ static void run_bench(void) {
     qsort(sim, M, 8, cmpd); qsort(cpu, M, 8, cmpd); qsort(gpu, M, 8, cmpd);
     printf("bench %d instances (%d drawn), quality %d: update %.2f ms, draw calls %.2f ms (p95 %.2f), GPU %.2f ms (p95 %.2f) on %s\n", A.bench, A.draw_n, A.quality, sim[M/2], cpu[M/2], cpu[M*95/100], gpu[M/2], gpu[M*95/100], render_describe());
 }
+// Every frame's cost by pass while a chain runs (or everywhere, when none does), then the mean of the slowest twentieth.
+static void perf(int frame, double cpu) {
+    static const char *const NAME[] = { PASS_NAMES }; static double all[60*120], top[PASSES + 2]; static double (*rows)[PASSES + 2]; static int n;
+    if (frame == 0) {
+        qsort(all, (size_t)n, 8, cmpd); double cut = all[n*95/100]; int m = 0;
+        for (int i = 0; i < n; i++) if (rows[i][PASSES] >= cut) { m++; for (int k = 0; k < PASSES + 2; k++) top[k] += rows[i][k]; }
+        printf("GPU: median %.2f ms, 95%% %.2f, most %.2f. The slowest 5%%:", all[n/2], cut, all[n - 1]);
+        for (int k = 0; k < PASSES; k++) printf("  %s %.2f", NAME[k], top[k]/m);
+        printf("  | CPU %.2f\n", top[PASSES + 1]/m); return;
+    }
+    if (!rows) rows = calloc(60*120, sizeof *rows);
+    if (n >= 60*120) return;
+    static bool chain; if ((int)A.hud[SWARM_HUD_PHASE] == SWARM_PHASE_CHAIN) { if (!chain) n = 0; chain = true; } else if (chain) return;
+    render_timing(); double sum = 0; for (int k = 0; k < PASSES; k++) { rows[n][k] = render_ms[k]; sum += render_ms[k]; }
+    rows[n][PASSES] = all[n] = sum; rows[n++][PASSES + 1] = cpu;
+}
 static void run_offline(void) {
     float end = A.at_n ? A.at[A.at_n - 1] : 10; int total = (int)lroundf(end*60);
     if (A.frames_dir) mkdir(A.frames_dir, 0755);
     if (A.wav) { A.wavf = fopen(A.wav, "wb"); if (A.wavf) write_wav_header(); }
     for (int i = 1; i <= total; i++) {
-        update(1/60.0f, 1, 1); draw(A.w, A.h, 1/60.0f, true);
+        double t0 = now_ms(); render_timed = A.perf; update(1/60.0f, 1, 1); draw(A.w, A.h, 1/60.0f, true);
+        if (A.perf) perf(i, now_ms() - t0);
         if (A.wavf) { short pcm[735*2]; audio_render(A.wavbuf, 735); for (int k = 0; k < 1470; k++) { A.peak = fmaxf(A.peak, fabsf(A.wavbuf[k])); pcm[k] = (short)(A.wavbuf[k]*32767); } fwrite(pcm, 4, 735, A.wavf); A.pcm_n += 735; }
         if (A.frames_dir) { char p[1024]; snprintf(p, sizeof p, "%s/%05d.png", A.frames_dir, i); save_png(p, A.w, A.h); }
         while (A.shot && A.at_i < A.at_n && i >= (int)lroundf(A.at[A.at_i]*60)) {
@@ -487,6 +504,7 @@ static void run_offline(void) {
         }
     }
     if (A.wavf) { write_wav_header(); fclose(A.wavf); printf("%s: %.1f s, peak %.3f\n", A.wav, (double)A.pcm_n/44100, A.peak); }
+    if (A.perf) perf(0, 0);
     printf("game %.2f ms a frame (recent average); %s\n", A.game_ms, render_describe());
 }
 static void loop(void) {

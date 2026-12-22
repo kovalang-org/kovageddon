@@ -29,13 +29,18 @@ static struct {
     float time, hold, drain, flash, flash_gap; int phase; float phase_t;
     bool paused, muted, fire_lock, touch_seen, audio_ok; float start_t;
     int quality, best_stage; float best_pct; bool new_best, fixed_quality;
-    float slow_ms; double cpu_ms, frame_ms; int slow_n, frames;
+    double cpu_ms, frame_ms, game_ms; int frames;
     // test hooks
     const char *shot, *frames_dir, *wav; float at[32]; int at_n, at_i; int stage; bool auto_play, title, offline, sized; int w, h, bench, press_n; float press[16];
     FILE *wavf; float peak; double pcm_done; long pcm_n; float wavbuf[8192];
     float web[16];              // written by the page's pointer handlers
 } A;
 
+#ifdef __EMSCRIPTEN__
+static double now_ms(void) { return emscripten_get_now(); }
+#else
+static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec*1e3 + (double)t.tv_nsec/1e6; }
+#endif
 static float clampf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
 
 // ---- saved best
@@ -153,7 +158,7 @@ static void update(float dt, float px, float py) {
         if (A.hold <= 0) { ev = A.held; n = A.held_n; A.held_n = 0; }
     } else {
         gdt = dt*clampf(slow, .05f, 1);
-        swarm_frame(A.game, dt, in.mx, in.my, in.ax, in.ay, in.btn);
+        double t0 = now_ms(); swarm_frame(A.game, dt, in.mx, in.my, in.ax, in.ay, in.btn); A.game_ms += (now_ms() - t0 - A.game_ms)*.05;
         A.inst_n = (int)(swarm_instances(A.game, A.inst, MAX_INST*SWARM_INSTANCE_FLOATS)/SWARM_INSTANCE_FLOATS);
         swarm_hud(A.game, A.hud, SWARM_HUD_FLOATS);
         n = (int)(swarm_events(A.game, A.ev, MAX_EV*SWARM_EVENT_FLOATS)/SWARM_EVENT_FLOATS);
@@ -192,7 +197,7 @@ static void draw(int w, int h, float dt, bool to_image) {
     // the number owns the top of the picture during the chain, so the action moves down
     static float lift; lift += ((phase == SWARM_PHASE_CHAIN ? 1 : res ? .5f : 0) - lift)*(1 - expf(-dt*3)); v.cam_y += lift*44/v.zoom*.085f;
     v.shake = A.hold > 0 ? 0 : clampf(hd[SWARM_HUD_SHAKE] + .5f*fx.punch, 0, 1); v.time = A.time; v.dt = A.hold > 0 || A.paused ? 0 : dt*clampf(hd[SWARM_HUD_TIME_SCALE], .05f, 1);
-    v.flash = A.flash; v.ca = .004f*A.flash + .006f*fx.punch + .02f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.8f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER] : 0;
+    v.flash = A.flash; v.ca = .004f*A.flash + .006f*fx.punch + .02f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.22f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER] : 0;
     for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == 0) { v.player_x = A.inst[i*10]; v.player_y = A.inst[i*10 + 1]; v.player_on = true; break; }
     render_resize(w, h, A.quality); render_set_view(&v);
     HudIn hi = { .w = w, .h = h, .time = A.time, .dt = dt, .hud = hd, .daily = A.daily, .is_daily = A.is_daily, .seed = (int)A.seed, .touch = A.touch_seen, .touch_seen = A.touch_seen, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .new_best = A.new_best };
@@ -205,11 +210,19 @@ static void draw(int w, int h, float dt, bool to_image) {
     render_frame(A.draw, A.draw_n, A.segs, A.seg_n, to_image);
 }
 
-// Drops one level of effects after a second of long frames; never goes back up, so it cannot flicker.
+// Once a second: when frames run long, drop one level of effects. If two drops bring nothing, the limit is not the
+// drawing (a 50 Hz screen, a slow game step): go back to where it helped and stop trying.
 static void adapt(double ms) {
-    if (A.fixed_quality || ms > 250) return;
-    if (ms > 21.5) A.slow_n++; else if (A.slow_n > 0) A.slow_n -= 2;
-    if (A.slow_n > 45 && A.quality < QUALITIES - 1) { A.quality++; A.slow_n = -60; fx_detail = 1 - .15f*(float)A.quality; }
+    static double sum, before; static int n, settle = 60, useless; static bool stop;
+    if (A.fixed_quality || stop || ms > 250) return;
+    if (settle > 0) { settle--; return; }
+    sum += ms; if (++n < 60) return;
+    double avg = sum/n; sum = 0; n = 0;
+    if (before > 0) { if (avg > before*.94) useless++; else useless = 0; }
+    before = 0;
+    if (useless >= 2) { A.quality -= 2; stop = true; }
+    else if (avg > 18.5 && A.quality < QUALITIES - 1) { before = avg; A.quality++; settle = 20; }
+    fx_detail = 1 - .15f*(float)A.quality;
 }
 
 static void args(int argc, char **argv) {
@@ -220,13 +233,12 @@ static void args(int argc, char **argv) {
         else if (ARG("--at")) { i++; for (const char *p = v; *p && A.at_n < 32;) { A.at[A.at_n++] = strtof(p, (char **)&p); if (*p == ',') p++; else break; } }
         else if (ARG("--seed")) { A.seed = strtoull(v, NULL, 10); A.is_daily = false; i++; } else if (ARG("--auto")) A.auto_play = true; else if (ARG("--stage")) { A.stage = atoi(v); i++; } else if (ARG("--title")) A.title = true;
         else if (ARG("--size")) { if (sscanf(v, "%dx%d", &A.w, &A.h) == 2) A.sized = true; i++; } else if (ARG("--quality")) { A.quality = atoi(v); A.fixed_quality = true; i++; }
-        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) A.web[8] = 1;
+        else if (ARG("--bench")) { A.bench = atoi(v); if (A.bench > MAX_INST) A.bench = MAX_INST; i++; } else if (ARG("--touch")) { A.web[8] = 1; A.touch_seen = true; }
         else { printf("swarm [--seed N] [--size WxH] [--quality 0..%d] [--stage N] [--auto] [--title]\n      [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n", QUALITIES - 1); if (ARG("--help")) exit(0); }
     }
 }
 
 #ifndef __EMSCRIPTEN__
-static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec*1e3 + (double)t.tv_nsec/1e6; }
 static int cmpd(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 static void run_bench(void) {
     enum { M = 300 }; static double cpu[M], gpu[M], sim[M]; GLuint q; glGenQueries(1, &q);
@@ -254,7 +266,7 @@ static void run_offline(void) {
         }
     }
     if (A.wavf) { write_wav_header(); fclose(A.wavf); printf("%s: %.1f s, peak %.3f\n", A.wav, (double)A.pcm_n/44100, A.peak); }
-    printf("%s\n", render_describe());
+    printf("game %.2f ms a frame (recent average); %s\n", A.game_ms, render_describe());
 }
 static void loop(void) {
     double last = now_ms();
@@ -296,8 +308,8 @@ EM_JS(void, web_size, (int *w, int *h, int fw, int fh), {
     const k = Math.min(1, Math.sqrt(4.2e6/(W*H))); W = Math.max(16, Math.round(W*k)); H = Math.max(16, Math.round(H*k));   // at most about 1440p
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } HEAP32[w >> 2] = W; HEAP32[h >> 2] = H;
 });
-EM_JS(void, web_stats, (double fps, double ms, double cpu, int n, const char *hash, const char *desc, double time, int phase, int stage, double pct, int ready, int quality), {
-    window.swarmStats = { fps, frameMs: ms, cpuMs: cpu, instances: n, hash: UTF8ToString(hash), renderer: UTF8ToString(desc), time, phase, stage, percent: pct, ready: !!ready, quality };
+EM_JS(void, web_stats, (double fps, double ms, double cpu, double game, int n, const char *hash, const char *desc, double time, int phase, int stage, double pct, int ready, int quality), {
+    window.swarmStats = { fps, frameMs: ms, cpuMs: cpu, gameMs: game, instances: n, hash: UTF8ToString(hash), renderer: UTF8ToString(desc), time, phase, stage, percent: pct, ready: !!ready, quality };
 });
 EM_JS(void, web_phase, (int phase, int stage, double pct, int daily), { if (window.swarmPhase) window.swarmPhase(phase, stage, pct, daily); });
 EM_JS(void, web_capture, (void), { if (window.swarmCapture) window.swarmCapture(Module.canvas); });
@@ -316,7 +328,7 @@ static void web_frame(void) {
     int phase = (int)A.hud[SWARM_HUD_PHASE]; bool res = phase == SWARM_PHASE_FAILED || phase == SWARM_PHASE_CLEARED || phase == SWARM_PHASE_FINISHED;
     if (phase != shown) { shown = phase; captured = false; web_phase(phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], A.is_daily ? A.daily : 0); }
     if (res && !captured && A.phase_t > .6f) { captured = true; web_capture(); }
-    if (A.frames%20 == 0 || frozen) { char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.draw_n, hs, render_describe(), A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality); }
+    if (A.frames%20 == 0 || frozen) { char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.game_ms, A.draw_n, hs, render_describe(), A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality); }
     if (!stepped) { adapt(ms); PollInputEvents(); }
 }
 #endif

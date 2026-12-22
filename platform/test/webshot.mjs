@@ -22,7 +22,9 @@ try {
     for (let i = 0; i < 100 && !(await js('!!window.swarmStats')); i++) await wait(100);
     const vk = { Space: 32, KeyW: 87, KeyA: 65, KeyS: 83, KeyD: 68, KeyR: 82, Enter: 13 }; let n = 0;
     for (const k of (opt('keys') || '').split(',').filter(Boolean)) { const [c, ms] = k.split(':'), p = { code: c, key: c === 'Space' ? ' ' : c.replace('Key', '').toLowerCase(), windowsVirtualKeyCode: vk[c] }; if (vk[c]) await send('Input.dispatchKeyEvent', { type: 'keyDown', ...p }); await wait(+ms); if (vk[c]) await send('Input.dispatchKeyEvent', { type: 'keyUp', ...p }); await wait(60); console.log(k, JSON.stringify(await js('({p:swarmStats.phase,s:swarmStats.stage,pct:swarmStats.percent})'))); if (rest.includes('--each')) await snap(out.replace('.png', `-${++n}.png`)); }
-    await wait(+(opt('wait') || 0));
+    // --touch "id:x:y:down|move|up:ms,..." with x and y from 0 to 1
+    const held = new Map(); for (const t of (opt('touch') || '').split(',').filter(Boolean)) { const [i, x, y, kind, ms] = t.split(':'); if (kind === 'up') held.delete(i); else held.set(i, { id: +i, x: x * W, y: y * H }); await send('Input.dispatchTouchEvent', { type: { down: 'touchStart', move: 'touchMove', up: 'touchEnd' }[kind], touchPoints: [...held.values()] }); await wait(+ms); console.log(t, JSON.stringify(await js('({p:swarmStats.phase,pct:swarmStats.percent})'))); }
+    await wait(+(opt('wait') || 0)); if (opt('js')) { console.log('js:', JSON.stringify(await js(opt('js')))); await wait(400); }
   }
   await wait(300); console.log(JSON.stringify(await js('window.swarmStats'))); await snap(out); sock.close();
 } catch (e) { console.log(String(e)); code = 1; } finally { chrome.kill(); await new Promise(r => { chrome.on('exit', r); setTimeout(r, 4000); }); server.close(); await wait(300); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }

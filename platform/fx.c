@@ -91,7 +91,7 @@ void fx_events(const float *ev, int n, const float *inst, int count, float arena
             add_fire(x, y, .5f, 6.5f*q + 1.5f, .75f, 0, am, 1.15f); add_fire(x, y, .8f, 3.6f*q + 1, .5f, 0, wh, 1.2f);
             for (int j = 0; j < 9; j++) { float a = (float)j*.698f + rr(-.3f, .3f), d = 5.2f*q*rr(.6f, 1.1f); add_fire(x + d*cosf(a), y + d*sinf(a), .3f, rr(1.6f, 3)*q + .4f, rr(.4f, .7f), rr(.02f, .14f), j%3 ? am : cy, 1); }
             add_bits(ember, &nember, MAX_EMBER, (int)(130*fx_detail*q) + 20, x, y, 34*q, .2f, 1.4f, am); add_bits(ember, &nember, MAX_EMBER, (int)(50*fx_detail), x, y, 24*q, .16f, 1.1f, cy);
-            add_hit(x, y, 5.5f, .55f*q); add_shock(x, y, 46, .95f, .55f + .6f*s); fx.punch = fx.burst = .5f + .5f*s;
+            fx.hurt = 0; add_hit(x, y, 5.5f, .55f*q); add_shock(x, y, 46, .95f, .55f + .6f*s); fx.punch = fx.burst = .5f + .5f*s;
         } else if (k == SWARM_EV_CHAIN) { add_shock(x, y, 38, .7f, .25f + .5f*s); fx.punch = fmaxf(fx.punch, .2f + .3f*s); }
         else if (k == SWARM_EV_HURT) { fx.hurt = 1; add_hit(x, y, 3, .2f); }
         else if (k == SWARM_EV_DASH) add_hit(x, y, 2, .12f);

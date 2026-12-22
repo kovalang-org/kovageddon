@@ -7,6 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5.h>
+#endif
 
 #define LEVELS 7
 #define TRAIL_SIZE 768
@@ -315,7 +318,13 @@ void render_resize(int w, int h, int quality) {
         glBindFramebuffer(GL_FRAMEBUFFER, R.scene.fbo);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, R.ms_dep);
     }
-    snprintf(R.desc, sizeof R.desc, "%s, %dx%d scene of %dx%d, %dx MSAA, %s", (const char *)glGetString(GL_RENDERER), sw, sh, w, h, got,
+    const char *gpu = (const char *)glGetString(GL_RENDERER);
+#ifdef __EMSCRIPTEN__
+    if (emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), "WEBGL_debug_renderer_info")) gpu = (const char *)glGetString(0x9246);
+    while (glGetError() != GL_NO_ERROR) {}
+    if (!gpu) gpu = "WebGL2";
+#endif
+    snprintf(R.desc, sizeof R.desc, "%s, %dx%d scene of %dx%d, %dx MSAA, %s", gpu, sw, sh, w, h, got,
         R.hdr_i == GL_R11F_G11F_B10F ? "R11G11B10F" : R.hdr_i == GL_RGBA16F ? "RGBA16F" : "RGBA8");
 }
 const char *render_describe(void) { return R.desc; }

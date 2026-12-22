@@ -1,6 +1,8 @@
 import std::math
 
 const STAGES: u32 = 8
+// How much of the circle stage 7's ring covers, in radians; the rest is the way out, about 95 degrees.
+const RING_SPAN: f32 = 4.62
 
 struct Stage {
     arena: f32,
@@ -43,20 +45,29 @@ fn (g: mut Game)->muster() {
             g->circle_of(3, turn, 50.0, 1200, 0.0, 0.0, 0.5)
             g->circle_of(3, turn + 1.0472, 46.0, 2200, 0.05, 0.0, 0.0)
         }
-        // A ring closing in, open on one side, around a core.
+        // A ring closing in, with one clear way out between two gateposts of brutes.
         7 => {
-            for _ in 0..<u32(4000) {
-                let a: f32 = turn + 5.6 * g.rng->unit()
-                let r: f32 = 52.0 + g.rng->range(0.0, 17.0)
-                let c = f32(math::cos(f64(a)))
-                let s = f32(math::sin(f64(a)))
-                let kind: u32 = g->draw(0.012, 0.03, 0.0)
-                g.crowd->add(kind, c * r, s * r, -c * 7.0, -s * 7.0, 150)
+            for _ in 0..<u32(4994) {
+                let a: f32 = turn + RING_SPAN * g.rng->unit()
+                let r: f32 = 52.0 + g.rng->range(0.0, 24.0)
+                let kind: u32 = g->draw(0.011, 0.03, 0.0)
+                g->marcher(kind, a, r)
             }
-            g->school(turn - 0.35, 56.0, 1000, 0.01, 0.0, 0.0)
+            for k in 0..<u32(3) {
+                let r: f32 = 53.0 + 6.0 * f32(k)
+                g->marcher(KIND_BRUTE, turn - 0.03, r)
+                g->marcher(KIND_BRUTE, turn + RING_SPAN + 0.03, r)
+            }
         }
         _ => g->circle_of(4, turn, 66.0, 10000, 0.012, 0.02, 0.04)
     }
+}
+
+// One of the closing ring: walks inwards for a while before it hunts.
+fn (g: mut Game)->marcher(kind: u32, a: f32, r: f32) {
+    let c = f32(math::cos(f64(a)))
+    let s = f32(math::sin(f64(a)))
+    g.crowd->add(kind, c * r, s * r, -c * 7.0, -s * 7.0, 150)
 }
 
 fn (g: mut Game)->draw(brutes: f32, darters: f32, shields: f32) u32 {

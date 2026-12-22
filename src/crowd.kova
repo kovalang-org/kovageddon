@@ -44,6 +44,10 @@ struct Enemy {
     id: u32 = 0,
     // Has noticed the player and follows.
     awake: bool = false,
+    // Came in as part of a closing ring.
+    ring: bool = false,
+    // Follows wherever the player goes.
+    hunts: bool = false,
 }
 
 struct Cell {
@@ -267,10 +271,13 @@ fn (c: Crowd).pressure(x: f32, y: f32, reach: f32) Push {
 }
 
 const LUNGE_WAIT: u32 = 150
+// This far from the middle, the player has left a closing ring behind.
+const BREAK_OUT: f32 = 50.0
 const LUNGE_AIM: u32 = 180
 const LUNGE_END: u32 = 206
 
 fn (c: mut Crowd)->steer(prey: Prey) {
+    let broke_out: bool = prey.x * prey.x + prey.y * prey.y > BREAK_OUT * BREAK_OUT
     for i in 0..<c.n {
         var e: Enemy = c.list[i]
         e.clock +%= 1
@@ -294,10 +301,15 @@ fn (c: mut Crowd)->steer(prey: Prey) {
             let d: f32 = math::sqrt(dx * dx + dy * dy) + 0.001
             dx /= d
             dy /= d
+            // Breaking out brings half of the ring along for good, so waiting inside wins nothing.
+            // The rest follow only while the player is near, and have to be fetched.
+            if e.ring && e.id % 2 == 0 && broke_out {
+                e.hunts = true
+            }
             // Waking spreads through a pack from the side that noticed.
-            if !prey.alive || d > LOSE {
+            if !prey.alive || (d > LOSE && !e.hunts) {
                 e.awake = false
-            } else if d < NOTICE || (cell.awake > 0.45 && (e.id +% e.clock) % 20 == 0) {
+            } else if d < NOTICE || e.hunts || (cell.awake > 0.45 && (e.id +% e.clock) % 20 == 0) {
                 e.awake = true
             }
             let own_pace: f32 = 0.86 + 0.24 * f32(e.id % 16) / 15.0
@@ -312,6 +324,7 @@ fn (c: mut Crowd)->steer(prey: Prey) {
             var social = true
             if e.march > 0 {
                 e.march -= 1
+                e.ring = true
                 wx = e.vx
                 wy = e.vy
                 social = false

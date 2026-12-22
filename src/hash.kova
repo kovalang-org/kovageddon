@@ -60,7 +60,7 @@ pub export fn swarm_hash(g: Game) u64 {
         s->word(u64.wrap(i64(e.fuse)))
         s->word((u64(e.hop) << 32) | u64(e.kind))
         s->word((u64(e.clock) << 32) | u64(e.id))
-        s->word((u64(e.march) << 1) | u64(e.awake))
+        s->word((u64(e.march) << 3) | (u64(e.ring) << 2) | (u64(e.hunts) << 1) | u64(e.awake))
     }
     for k in g.fx.sparks {
         s->floats([k.x, k.y, k.z, k.vx, k.vy, k.vz, k.life, k.span, k.size, k.drag, k.fall])

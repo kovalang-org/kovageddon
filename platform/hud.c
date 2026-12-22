@@ -105,7 +105,7 @@ int hud_build(HudSeg *o, const HudIn *in) {
         float yb = H - U*(tall ? 24 : 21);
         snprintf(b, sizeof b, "%s TO START", go); text(b, cx, yb, U*3.0f, .5f, .14f, U*1.2f, CYAN, pulse);
         if (in->touch_seen) { text("LEFT THUMB MOVES. RIGHT THUMB HOLDS", cx, yb + U*6.6f, U*1.75f, .5f, .13f, 0, DIM, .95f); text("TO CHARGE, LETS GO TO DETONATE", cx, yb + U*10, U*1.75f, .5f, .13f, 0, DIM, .95f); }
-        else text(tall ? "WASD HERDS. HOLD TO CHARGE. RELEASE." : "HERD THEM WITH WASD.  HOLD TO CHARGE.  RELEASE TO DETONATE.", cx, yb + U*6.8f, U*1.7f, .5f, .13f, 0, DIM, .95f);
+        else text(tall ? "MOUSE STEERS. HOLD TO CHARGE. RELEASE." : "STEER WITH THE MOUSE.  HOLD CLICK TO CHARGE.  RELEASE TO DETONATE.", cx, yb + U*6.8f, U*1.7f, .5f, .13f, 0, DIM, .95f);
         if (in->is_daily) snprintf(b, sizeof b, "DAILY SWARM #%d", in->daily); else snprintf(b, sizeof b, "SEED %d", in->seed);
         text(b, cx, y - U*7, U*2.1f, .5f, .14f, U*.8f, AMBER, .95f);
         if (in->best_stage > 0) { snprintf(b, sizeof b, "BEST  STAGE %d  %.1f%%", in->best_stage, in->best_pct); text(b, cx, y + sz*1.45f + U*5.2f, U*1.6f, .5f, .13f, 0, DIM, .9f); }
@@ -123,7 +123,7 @@ int hud_build(HudSeg *o, const HudIn *in) {
         int hm = (int)h[SWARM_HUD_HEALTH_MAX], hp = (int)ceilf(h[SWARM_HUD_HEALTH]); if (hm > 12) { hp = (int)ceilf(10.0f*(float)hp/(float)hm); hm = 10; }
         for (int i = 0; i < hm; i++) { float x = x0 + U*(.6f + 3.0f*(float)i); bool on = i < hp; seg(x, y - U*2.4f, x + U*1.7f, y - U*2.4f, U*.42f, on ? U*.8f : 0, .4f, on ? (hp == 1 ? RED : CYAN) : DIM, on ? a*(hp == 1 ? pulse : 1) : .22f*a); }
         seg(x0 + L - U*9, y - U*2.4f, x0 + L, y - U*2.4f, U*.16f, 0, .3f, DIM, .3f*a); seg(x0 + L - U*9*da, y - U*2.4f, x0 + L, y - U*2.4f, U*.30f, da >= 1 ? U*.8f : 0, .3f, WHITE, (da >= 1 ? .9f : .45f)*a);
-        if (stage <= 1 && S.since < 7) { float f = clamp01(7 - S.since); text(in->touch_seen ? "GATHER THEM. HOLD, THEN LET GO." : "GATHER THEM.  HOLD SPACE, THEN LET GO.", cx, y - U*9, U*1.8f, .5f, .13f, U*.4f, WHITE, .9f*f*a); }
+        if (stage <= 1 && S.since < 7) { float f = clamp01(7 - S.since); text(in->touch_seen ? "GATHER THEM. HOLD, THEN LET GO." : "GATHER THEM.  HOLD CLICK, THEN LET GO.", cx, y - U*9, U*1.8f, .5f, .13f, U*.4f, WHITE, .9f*f*a); }
     } else if (phase == SWARM_PHASE_CHAIN) {
         percent_block(in, H*(tall ? .115f : .070f), fminf(H*.080f, W*.12f), clamp01(S.since*5), true, target);   // at the top edge: the picture belongs to the blast
     } else {

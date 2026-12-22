@@ -28,6 +28,7 @@ static struct {
     int inst_n, draw_n, held_n; HudSeg segs[HUD_MAX_SEGS]; int seg_n;
     float time, hold, drain, flash, flash_gap; int phase; float phase_t;
     bool paused, muted, fire_lock, touch_seen, audio_ok; float start_t;
+    bool mouse, mouse_any; float mouse_x, mouse_y, ship_x, ship_y, key_x, key_y;   // steering: the pointer until a key is pressed, and back
     int quality, best_stage; float best_pct; bool new_best, fixed_quality;
     double cpu_ms, frame_ms, game_ms; int frames;
     // test hooks
@@ -59,12 +60,30 @@ static void best_save(void) { FILE *f = fopen(best_path(), "w"); if (!f) return;
 
 // ---- input
 typedef struct { float mx, my, ax, ay; uint32_t btn; bool any; } Input;
-static Input read_input(float px, float py) {
+// Eight key directions become curves: the heading swings round to the keys instead of jumping there. From a standstill, and
+// for a turn straight back, it goes at once, so keys never feel late.
+static void steer_keys(float x, float y, float dt) {
+    float want = sqrtf(x*x + y*y), have = sqrtf(A.key_x*A.key_x + A.key_y*A.key_y);
+    if (want < .1f) { A.key_x = A.key_y = 0; return; }
+    float to = atan2f(y, x), from = have < .1f ? to : atan2f(A.key_y, A.key_x), turn = remainderf(to - from, 2*PI);
+    if (fabsf(turn) < 2.6f) to = from + clampf(turn, -5.5f*dt, 5.5f*dt);
+    A.key_x = cosf(to); A.key_y = sinf(to);
+}
+// The ship flies to the pointer: any angle, slower when close, still on top of it. The distance that means full speed is
+// the same on the screen at every zoom.
+static void steer_mouse(float ax, float ay, float *x, float *y) {
+    float dx = ax - A.ship_x, dy = ay - A.ship_y, d = sqrtf(dx*dx + dy*dy), z = clampf(A.hud[SWARM_HUD_CAM_ZOOM], .25f, 1.2f);
+    float k = clampf((d*z - .7f)/5.5f, 0, 1); *x = d > .01f ? dx/d*k : 0; *y = d > .01f ? dy/d*k : 0;
+}
+
+static Input read_input(float px, float py, float dt) {
     Input in = {0}; int phase = (int)A.hud[SWARM_HUD_PHASE]; bool menu = phase != SWARM_PHASE_HERD && phase != SWARM_PHASE_CHAIN;
     bool fire = false, go = false, dash = false; float sx = 0, sy = 0;
     if (!A.offline) {
         sx = (float)(IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) - (float)(IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT));
         sy = (float)(IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) - (float)(IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN));
+        if (sx != 0 || sy != 0) A.mouse = false;
+        steer_keys(sx, sy, dt); sx = A.key_x; sy = A.key_y;
         fire = IsKeyDown(KEY_SPACE); dash = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
         go = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_R);
         if (IsKeyPressed(KEY_M)) { A.muted = !A.muted; audio_mute(A.muted); }
@@ -80,15 +99,21 @@ static Input read_input(float px, float py) {
         }
         float ptr_x, ptr_y;
 #ifdef __EMSCRIPTEN__
-        // web: 0,1 pointer  2 mouse buttons  3 presses since last frame  4,5 stick  6 touch fire  7 touch dash  8 touch seen  9..12 stick pixels  13 stick on
+        // web: 0,1 pointer  2 mouse buttons  3 presses since last frame  4,5 stick  6 touch fire  7 touch dash  8 touch seen  9..12 stick pixels  13 stick on  14 a mouse has moved
         float *w = A.web; ptr_x = w[0]; ptr_y = w[1]; int mb = (int)w[2];
-        fire |= (mb & 1) || w[6] > 0; dash |= (mb & 2) || w[7] > 0; go |= w[3] > 0; sx += w[4]; sy += w[5]; A.touch_seen = w[8] > 0; w[3] = 0; w[7] = 0;
+        fire |= (mb & 1) || w[6] > 0; dash |= (mb & 2) || w[7] > 0; go |= w[3] > 0; sx += w[4]; sy += w[5]; A.touch_seen = w[8] > 0; w[3] = 0; w[7] = 0; bool has_mouse = w[14] > 0;
 #else
-        ptr_x = (float)GetMouseX()*px; ptr_y = (float)GetMouseY()*py;
+        ptr_x = (float)GetMouseX()*px; ptr_y = (float)GetMouseY()*py; const bool has_mouse = true;
         fire |= IsMouseButtonDown(MOUSE_BUTTON_LEFT); dash |= IsMouseButtonDown(MOUSE_BUTTON_RIGHT); go |= IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 #endif
         (void)px; (void)py;
         render_unproject(ptr_x, ptr_y, &in.ax, &in.ay);
+        if (has_mouse) {
+            if (A.mouse_any && fabsf(ptr_x - A.mouse_x) + fabsf(ptr_y - A.mouse_y) > 2) { A.mouse = true; A.key_x = A.key_y = 0; }
+            A.mouse_any = true; A.mouse_x = ptr_x; A.mouse_y = ptr_y;
+        }
+        if (sx != 0 || sy != 0) A.mouse = false;                      // keys, a stick or a thumb take over
+        else if (A.mouse && !menu) steer_mouse(in.ax, in.ay, &sx, &sy);
     }
     if (go || fire || dash || sx != 0 || sy != 0) in.any = true;
     // A press that starts a round must not also begin the charge, and a held charge must not skip a result.
@@ -147,7 +172,7 @@ static void update(float dt, float px, float py) {
         int p = (int)h[SWARM_HUD_PHASE]; bool res = p == SWARM_PHASE_CLEARED || p == SWARM_PHASE_FAILED;
         if ((p == SWARM_PHASE_TITLE && !A.title) || (res && A.phase_t > 3)) A.start_t = .05f;
     }
-    Input in = read_input(px, py);
+    Input in = read_input(px, py, dt);
     if (in.any && !A.offline && !was_audio) { A.audio_ok = true; audio_open(); }
     A.start_t = fmaxf(0, A.start_t - dt);
     if (A.paused) return;
@@ -161,6 +186,7 @@ static void update(float dt, float px, float py) {
         double t0 = now_ms(); swarm_frame(A.game, dt, in.mx, in.my, in.ax, in.ay, in.btn); A.game_ms += (now_ms() - t0 - A.game_ms)*.05;
         A.inst_n = (int)(swarm_instances(A.game, A.inst, MAX_INST*SWARM_INSTANCE_FLOATS)/SWARM_INSTANCE_FLOATS);
         swarm_hud(A.game, A.hud, SWARM_HUD_FLOATS);
+        for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == SWARM_KIND_PLAYER) { A.ship_x = A.inst[i*10]; A.ship_y = A.inst[i*10 + 1]; break; }
         n = (int)(swarm_events(A.game, A.ev, MAX_EV*SWARM_EVENT_FLOATS)/SWARM_EVENT_FLOATS);
         for (int i = 0; i < n; i++) if ((int)A.ev[i*4] == SWARM_EV_DETONATE && A.hud[SWARM_HUD_PHASE] != SWARM_PHASE_HERD) {
             memcpy(A.held, A.ev, (size_t)n*16); A.held_n = n; n = 0; A.hold = HOLD; A.drain = 1; audio_hush(HOLD + .01f); break;
@@ -293,12 +319,12 @@ EM_JS(void, web_setup, (float *p), {
         else { a[F+4] = 0; a[F+5] = 0; }
     };
     c.addEventListener('pointerdown', e => { e.preventDefault(); c.focus(); try { c.setPointerCapture(e.pointerId); } catch (x) {} const [x, y] = pos(e), a = h(); a[F+3] = 1;
-        if (e.pointerType === 'mouse') { a[F] = x; a[F+1] = y; a[F+2] = e.buttons; return; }
+        if (e.pointerType === 'mouse') { a[F] = x; a[F+1] = y; a[F+2] = e.buttons; a[F+14] = 1; return; }
         a[F+8] = 1; const U = Math.min(c.height/100, c.width/82), tall = c.height > c.width*1.1, bx = c.width - U*10, by = c.height - U*(tall ? 34 : 28); let role = x < c.width/2 ? 's' : 'f';
         for (const f of fingers.values()) if (f.role === role) role = 'd';
         if (Math.hypot(x - bx, y - by) < U*8) role = 'd';
         if (role === 'd') a[F+7] = 1; fingers.set(e.pointerId, { role, x, y, ox: x, oy: y }); refresh(); });
-    c.addEventListener('pointermove', e => { const [x, y] = pos(e), a = h(); if (e.pointerType === 'mouse') { a[F] = x; a[F+1] = y; a[F+2] = e.buttons; return; } const f = fingers.get(e.pointerId); if (f) { f.x = x; f.y = y; refresh(); } });
+    c.addEventListener('pointermove', e => { const [x, y] = pos(e), a = h(); if (e.pointerType === 'mouse') { a[F] = x; a[F+1] = y; a[F+2] = e.buttons; a[F+14] = 1; return; } const f = fingers.get(e.pointerId); if (f) { f.x = x; f.y = y; refresh(); } });
     const up = e => { if (e.pointerType === 'mouse') { h()[F+2] = e.buttons; return; } fingers.delete(e.pointerId); refresh(); };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('blur', () => { h()[F+2] = 0; fingers.clear(); refresh(); });
@@ -308,8 +334,8 @@ EM_JS(void, web_size, (int *w, int *h, int fw, int fh), {
     const k = Math.min(1, Math.sqrt(4.2e6/(W*H))); W = Math.max(16, Math.round(W*k)); H = Math.max(16, Math.round(H*k));   // at most about 1440p
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } HEAP32[w >> 2] = W; HEAP32[h >> 2] = H;
 });
-EM_JS(void, web_stats, (double fps, double ms, double cpu, double game, int n, const char *hash, const char *desc, double time, int phase, int stage, double pct, int ready, int quality), {
-    window.swarmStats = { fps, frameMs: ms, cpuMs: cpu, gameMs: game, instances: n, hash: UTF8ToString(hash), renderer: UTF8ToString(desc), time, phase, stage, percent: pct, ready: !!ready, quality };
+EM_JS(void, web_stats, (double fps, double ms, double cpu, double game, int n, const char *hash, const char *desc, double time, int phase, int stage, double pct, int ready, int quality, double sx, double sy), {
+    window.swarmStats = { fps, frameMs: ms, cpuMs: cpu, gameMs: game, instances: n, hash: UTF8ToString(hash), renderer: UTF8ToString(desc), time, phase, stage, percent: pct, ready: !!ready, quality, ship: [sx, sy] };
 });
 EM_JS(void, web_phase, (int phase, int stage, double pct, int daily), { if (window.swarmPhase) window.swarmPhase(phase, stage, pct, daily); });
 EM_JS(void, web_capture, (void), { if (window.swarmCapture) window.swarmCapture(Module.canvas); });
@@ -328,7 +354,7 @@ static void web_frame(void) {
     int phase = (int)A.hud[SWARM_HUD_PHASE]; bool res = phase == SWARM_PHASE_FAILED || phase == SWARM_PHASE_CLEARED || phase == SWARM_PHASE_FINISHED;
     if (phase != shown) { shown = phase; captured = false; web_phase(phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], A.is_daily ? A.daily : 0); }
     if (res && !captured && A.phase_t > .6f) { captured = true; web_capture(); }
-    if (A.frames%20 == 0 || frozen) { char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.game_ms, A.draw_n, hs, render_describe(), A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality); }
+    if (A.frames%5 == 0 || frozen) { char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.game_ms, A.draw_n, hs, render_describe(), A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality, A.ship_x, A.ship_y); }
     if (!stepped) { adapt(ms); PollInputEvents(); }
 }
 #endif

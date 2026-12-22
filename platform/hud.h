@@ -3,10 +3,10 @@
 #include "render.h"
 #define HUD_MAX_SEGS 6000
 // The stage intro, in seconds: the count runs, the camera pushes in, play begins.
-#define INTRO 2.35f
-#define INTRO_COUNT .28f
-#define INTRO_COUNTED 1.05f
-#define INTRO_PUSH 1.60f
+#define INTRO 3.40f
+#define INTRO_COUNT .30f
+#define INTRO_COUNTED 1.25f
+#define INTRO_PUSH 2.60f
 enum { DEVICE_COMPUTER, DEVICE_TOUCH, DEVICE_PAD };   // what the player used last
 typedef struct {
     int w, h; float time, dt;

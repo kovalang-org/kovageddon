@@ -495,7 +495,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     glEnable(GL_DEPTH_TEST); glDisable(GL_BLEND);
     draw_shapes(false);
     glEnable(GL_BLEND); glDepthMask(GL_FALSE);
-    scene_uniforms(R.spark); u1(R.spark, "u_gain", .35f + .65f/(1 + (float)ns*.0004f));
+    scene_uniforms(R.spark); u1(R.spark, "u_gain", .20f + .80f/(1 + (float)ns*.0011f));
     draw_quads(SWARM_KIND_SPARK, SWARM_KIND_SPARK);
     glDisable(GL_DEPTH_TEST);
     scene_uniforms(R.fire); glUniform3fv(loc(R.fire, "u_right"), 1, R.right); glUniform3fv(loc(R.fire, "u_up"), 1, R.up); u1(R.fire, "u_gain", 1/(1 + (float)nf*.0012f));
@@ -541,7 +541,7 @@ void render_frame(const float *inst, int count, const HudSeg *hud, int hud_count
     glBindFramebuffer(GL_FRAMEBUFFER, to_image ? R.out.fbo : 0); glViewport(0, 0, R.w, R.h);
     GLuint p = R.final; glUseProgram(p);
     utex(p, "u_tex", 0, R.scene.tex); utex(p, "u_bloom", 1, R.bloom[0].tex); utex(p, "u_hud", 2, R.hudt.tex);
-    u1(p, "u_k", .62f + .25f*v->flash); u1(p, "u_ca", v->ca); u1(p, "u_flash", v->flash); u1(p, "u_dim", v->dim); u1(p, "u_hurt", v->hurt);
+    u1(p, "u_k", .50f + .15f*v->flash); u1(p, "u_ca", v->ca); u1(p, "u_flash", v->flash); u1(p, "u_dim", v->dim); u1(p, "u_hurt", v->hurt);
     u1(p, "u_time", v->time); u1(p, "u_aspect", (float)R.w/(float)R.h); u1(p, "u_drain", v->drain);
     glUniform3fv(loc(p, "u_eye"), 1, R.eye); glUniform3fv(loc(p, "u_fwd"), 1, R.fwd); glUniform3fv(loc(p, "u_right"), 1, R.right); glUniform3fv(loc(p, "u_up"), 1, R.up); u1(p, "u_tan", R.tan_half);
     glUniform1i(loc(p, "u_shocks"), R.q.refract ? fx.shocks : 0); if (fx.shocks) glUniform4fv(loc(p, "u_shock"), fx.shocks, fx.shock);

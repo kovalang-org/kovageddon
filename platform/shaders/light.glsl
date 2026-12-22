@@ -15,7 +15,7 @@ void main(){
   else if (k == 5.0) { r = i_b.x*1.3 + 4.0; g = 0.75*min(i_c.y, 1.5); v_ring = i_b.x/r; }
   else if (k == 6.0) { r = 6.5; g = 0.8; }
   else if (k == 7.0) { r = i_b.x*1.5 + 2.0; g = 0.25 + 1.3*i_c.y; }
-  else if (k == 10.0) { float e = 1.0 - i_c.y; r = i_b.x*(3.0 + 2.5*i_c.y); g = i_c.z*(e*e*1.5 + 3.0*exp(-i_c.y*14.0)); col = mix(col*col, vec3(1.0, 0.42, 0.10), 0.30 + 0.3*exp(-i_c.y*9.0)); }
+  else if (k == 10.0) { float e = 1.0 - i_c.y; r = i_b.x*(4.2 + 3.0*i_c.y); g = i_c.z*(e*e*1.5 + 3.0*exp(-i_c.y*14.0)); col = mix(col*col, vec3(1.0, 0.42, 0.10), 0.30 + 0.3*exp(-i_c.y*9.0)); }
 #else
   if ((k >= 1.0 && k <= 3.0) || k == 8.0) { r = i_b.x*2.2; g = 0.25 + 0.75*min(i_c.y, 2.0); }
   else if (k == 0.0) { r = i_b.x*2.4; g = 3.0; }

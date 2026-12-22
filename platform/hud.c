@@ -69,11 +69,11 @@ static void percent_block(const HudIn *in, float cy, float size, float alpha, bo
     text(b, x, cy - size*.5f, num, 0, .135f, size*.13f, c, alpha);
     text("%", x + width(b, num) + num*.22f, cy - size*.5f, sign, 0, .15f, size*.08f, c, alpha);
     if (!line) return;
-    float L = fminf(W*.8f, size*4.2f), x0 = W*.5f - L*.5f, y = cy + size*.82f, th = fmaxf(size*.018f, 1.2f), p = S.shown/100;
+    float L = fminf(W*.8f, size*5.4f), x0 = W*.5f - L*.5f, y = cy + size*.82f, th = fmaxf(size*.030f, 1.2f), p = S.shown/100;
     seg(x0, y, x0 + L, y, th*.5f, 0, .5f, DIM, .35f*alpha);
     if (p > .002f) { seg(x0, y, x0 + L*p, y, th*1.5f, size*.08f, .5f, c, alpha); seg(x0 + L*p, y, x0 + L*p, y, th*3, size*.14f, .3f, WHITE, alpha); }
-    float tx = x0 + L*target/100, k = size*.10f; char t[24]; snprintf(t, sizeof t, "TARGET %.0f%%", target);
-    if (!S.passed) { seg(tx, y - k, tx, y + k, th*1.1f, size*.05f, .5f, AMBER, alpha); text(t, tx, y + k*1.7f, fmaxf(size*.10f, 9), .5f, .14f, size*.03f, AMBER, alpha*.9f); }
+    float tx = x0 + L*target/100, k = size*.15f; char t[24]; snprintf(t, sizeof t, "TARGET %.0f%%", target);
+    if (!S.passed) { seg(tx, y - k, tx, y + k, th*1.1f, size*.05f, .5f, AMBER, alpha); text(t, tx, y + k*1.7f, fmaxf(size*.19f, 9), .5f, .14f, size*.03f, AMBER, alpha*.9f); }
     else if (S.burst > .01f) {                                       // the line has been crossed: it flies apart
         float t1 = 1 - S.burst;
         for (int i = 0; i < 18; i++) { float a = (float)i*.349f + .17f, r0 = size*(.10f + 1.0f*ease(t1)*(.6f + .4f*sinf((float)i*7))), r1 = r0 + size*.22f*S.burst; seg(tx + r0*cosf(a), y + r0*sinf(a), tx + r1*cosf(a), y + r1*sinf(a), th*1.2f*S.burst + .5f, size*.05f, 0, i%3 ? AMBER : WHITE, alpha*S.burst); }
@@ -125,10 +125,11 @@ int hud_build(HudSeg *o, const HudIn *in) {
         seg(x0 + L - U*9, y - U*2.4f, x0 + L, y - U*2.4f, U*.16f, 0, .3f, DIM, .3f*a); seg(x0 + L - U*9*da, y - U*2.4f, x0 + L, y - U*2.4f, U*.30f, da >= 1 ? U*.8f : 0, .3f, WHITE, (da >= 1 ? .9f : .45f)*a);
         if (stage <= 1 && S.since < 7) { float f = clamp01(7 - S.since); text(in->touch_seen ? "GATHER THEM. HOLD, THEN LET GO." : "GATHER THEM.  HOLD SPACE, THEN LET GO.", cx, y - U*9, U*1.8f, .5f, .13f, U*.4f, WHITE, .9f*f*a); }
     } else if (phase == SWARM_PHASE_CHAIN) {
-        percent_block(in, H*(tall ? .22f : .235f), H*.22f, clamp01(S.since*5), true, target);
+        percent_block(in, H*(tall ? .115f : .070f), fminf(H*.080f, W*.12f), clamp01(S.since*5), true, target);   // at the top edge: the picture belongs to the blast
     } else {
         bool ok = phase != SWARM_PHASE_FAILED;
-        percent_block(in, H*(tall ? .30f : .33f), H*.24f, 1, false, target);
+        float grow = ease(S.since*2.2f), y0 = H*(tall ? .115f : .070f), s0 = fminf(H*.080f, W*.12f);
+        percent_block(in, y0 + (H*(tall ? .30f : .33f) - y0)*grow, s0 + (H*.24f - s0)*grow, 1, false, target);
         float sz = fminf(H*.24f, W*.17f), y = H*(tall ? .30f : .33f) + sz*.5f + U*4.5f, a = in_a;
         if (phase == SWARM_PHASE_FINISHED) text("THE SWARM IS GONE", cx, y, U*3.2f, .5f, .14f, U*1.2f, AMBER, a);
         else { snprintf(b, sizeof b, ok ? "STAGE %d CLEARED" : "STAGE %d", stage); text(b, cx, y, U*3.2f, .5f, .14f, U*1.1f, ok ? AMBER : WHITE, a); }

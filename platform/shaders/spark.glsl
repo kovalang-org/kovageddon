@@ -37,7 +37,7 @@ void main(){
   float y = abs(v_p.y)/max(taper, 0.02);
   float a = exp(-y*y*3.5)*taper*(1.0 - smoothstep(0.9, 1.0, abs(v_p.y))), core = exp(-y*y*22.0)*t*t;
   a *= v_glow*u_gain;
-  o_col = vec4(v_col*a*2.3 + (v_col*0.5 + 0.5)*core*a*2.2, clamp(a*0.55, 0.0, 1.0));
+  o_col = vec4(v_col*v_col*a*1.9 + (v_col*0.7 + 0.3)*core*a*1.8, clamp(a*0.55, 0.0, 1.0));
 #endif
 }
 #endif

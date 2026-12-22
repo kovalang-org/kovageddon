@@ -47,7 +47,7 @@ void main(){
       vec3 wd = vec3(w/r, 0.0); uv -= vec2(dot(wd, u_right)/u_aspect, dot(wd, u_up))*k*0.030; lens += u_shock[i].w*exp(-x*x);
     }
   }
-  vec2 o = q*(r2*u_ca + 0.0035*min(lens, 1.0));
+  vec2 o = q*(r2*u_ca + 0.0008*min(lens, 1.0));
   vec3 c = hdr(uv);
   if (u_ca + lens > 0.0005) c = vec3(hdr(uv + o).r, c.g, hdr(uv - o).b);
   c *= 1.0 + 0.45*u_flash;

@@ -190,9 +190,9 @@ static void draw(int w, int h, float dt, bool to_image) {
     static float dim = 1; float to = phase == SWARM_PHASE_TITLE ? .62f : res ? .50f : A.paused ? .4f : 1; dim += (to - dim)*(1 - expf(-dt*4));
     v.cam_x = A.bench ? 0 : hd[SWARM_HUD_CAM_X]; v.cam_y = A.bench ? 0 : hd[SWARM_HUD_CAM_Y]; v.zoom = zoom*(1 + .085f*fx.punch - (A.hold > 0 ? .02f : 0)); v.arena = hd[SWARM_HUD_ARENA_R] > 1 ? hd[SWARM_HUD_ARENA_R] : 80;
     // the number owns the top of the picture during the chain, so the action moves down
-    static float lift; lift += ((phase == SWARM_PHASE_CHAIN ? 1 : res ? .5f : 0) - lift)*(1 - expf(-dt*3)); v.cam_y += lift*44/v.zoom*.13f;
+    static float lift; lift += ((phase == SWARM_PHASE_CHAIN ? 1 : res ? .5f : 0) - lift)*(1 - expf(-dt*3)); v.cam_y += lift*44/v.zoom*.085f;
     v.shake = A.hold > 0 ? 0 : clampf(hd[SWARM_HUD_SHAKE] + .5f*fx.punch, 0, 1); v.time = A.time; v.dt = A.hold > 0 || A.paused ? 0 : dt*clampf(hd[SWARM_HUD_TIME_SCALE], .05f, 1);
-    v.flash = A.flash; v.ca = .03f*A.flash + .05f*fx.punch + .10f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.8f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER] : 0;
+    v.flash = A.flash; v.ca = .004f*A.flash + .006f*fx.punch + .02f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.8f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER] : 0;
     for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == 0) { v.player_x = A.inst[i*10]; v.player_y = A.inst[i*10 + 1]; v.player_on = true; break; }
     render_resize(w, h, A.quality); render_set_view(&v);
     HudIn hi = { .w = w, .h = h, .time = A.time, .dt = dt, .hud = hd, .daily = A.daily, .is_daily = A.is_daily, .seed = (int)A.seed, .touch = A.touch_seen, .touch_seen = A.touch_seen, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .new_best = A.new_best };

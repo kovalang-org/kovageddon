@@ -1,11 +1,11 @@
-// Plays build/web in headless Chrome with real mouse, key, touch and gamepad events: the title's two choices, the stage intro, how it
-// is skipped, retry, sharing, Zen, the pause screen, saved scores and switches, and which device the title explains.  node platform/test/intro.mjs [DIR for screenshots]
+// Plays build/browser/game in headless Chrome with real mouse, key, touch and gamepad events: the title's two choices, the stage intro, how it
+// is skipped, retry, sharing, Zen, the pause screen, saved scores and switches, and which device the title explains.  node tools/test/intro.mjs [DIR for screenshots]
 import { spawn } from 'node:child_process'; import { createServer } from 'node:http'; import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync, rmSync, existsSync } from 'node:fs'; import path from 'node:path'; import { tmpdir } from 'node:os';
-const root = path.resolve(import.meta.dirname, '../../build/web'), shots = process.argv[2], wait = ms => new Promise(r => setTimeout(r, ms));
+const root = path.resolve(import.meta.dirname, '../../build/browser/game'), shots = process.argv[2], wait = ms => new Promise(r => setTimeout(r, ms));
 const type = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = createServer((q, r) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': type[path.extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); }).listen(0);
 const dir = mkdtempSync(path.join(tmpdir(), 'swarm-chrome.')); const down = path.join(dir, 'saved'); mkdirSync(down);
-const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run', '--mute-audio', '--window-size=1280,720', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--password-store=basic', '--no-first-run', '--mute-audio', '--window-size=1280,720', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let failed = 0; const check = (name, ok, seen) => { if (!ok) failed++; console.log(ok ? 'ok  ' : 'FAIL', name, seen === undefined ? '' : JSON.stringify(seen)); };
 try {
   const ws = await new Promise((ok, no) => { let s = ''; chrome.stderr.on('data', d => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('chrome did not start: ' + s)), 15000); });
@@ -25,7 +25,7 @@ try {
     await send('Emulation.setEmulatedMedia', { features: phone ? [{ name: 'pointer', value: 'coarse' }, { name: 'hover', value: 'none' }] : [] });
     await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?${query}` }); return until(s => s.time > .3);
   };
-  // The middle of a choice (0 stages, 1 Zen), of the pause button, and on the pause screen of 0 resume, 1 quit, 2 to 4 the switches, as hud.c lays them out.
+  // The middle of a choice (0 stages, 1 Zen), of the pause button, and on the pause screen of 0 resume, 1 quit, 2 to 4 the switches, as hud.kova lays them out.
   const at = (i, W = 1280, H = 720) => { const U = Math.min(H/100, W/82); return H > W*1.1 || W < U*130 ? [W/2, H - U*(8.5 + 12.5*(1.5 - i) + 2*(1 - i))] : [W/2 + (i ? 32.5 : -32.5)*U, H - U*14.5]; };
   const corner = (W = 1280, H = 720) => { const U = Math.min(H/100, W/82); return [U*5.6, U*5.6]; };
   const on = (i, W = 1280, H = 720) => { const U = Math.min(H/100, W/82), one = H > W*1.1 || W < U*130, top = H*(one ? .35 : .40); if (i < 2) return one ? [W/2, top + U*(6.25 + 14.5*i)] : [W/2 + (i ? 32.5 : -32.5)*U, top + U*6.5]; const wide = one ? U*72 : U*96, each = (wide - U*4)/3; return [W/2 - wide/2 + (each + U*2)*(i - 2) + each/2, top + U*((one ? 27 : 13) + 8)]; };
@@ -105,7 +105,7 @@ const finger = async p => { await touch('Start', [3, ...p]); await wait(80); awa
   }
 
   // Zen with a computer's hands, and what is kept
-  await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/index.js` }); await wait(300);   // a page of the same origin without the game, which would save on closing
+  await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/app.js` }); await wait(300);   // a page of the same origin without the game, which would save on closing
   await js(`localStorage.clear(), localStorage.setItem('swarm.best', 4087.25)`); s = await load(''); check('nothing kept, nothing shown', s.zenTotal === 0 && s.mode === 'stages');
   await mouse('Moved', 640, 300); await mouse('Moved', ...at(1)); await wait(200); check('hovering chooses', (await st()).choice === 1); await mouse('Moved', 640, 300); await tapKey('ArrowLeft'); await wait(100); check('an arrow chooses', (await st()).choice === 0); await tapKey('ArrowDown'); await wait(100); check('so does down', (await st()).choice === 1); await tapKey('KeyA'); await wait(100); check('and A goes back', (await st()).choice === 0);
   await key('ArrowRight', 1); await key('Space', 1); s = await until(s => s.mode === 'zen', 1000); check('right and space start Zen', s.mode === 'zen' && s.stage === 1, s.mode); await key('ArrowRight', 0); await until(s => s.intro > 0, 1000); await wait(500); await snap('zen-intro'); s = await until(s => s.intro === 0, 3000); await wait(300); s = await st(); check('the held key does not charge in Zen', s.charge === 0 && s.phase === 1); await key('Space', 0); const first = s.hash;
@@ -126,7 +126,7 @@ const finger = async p => { await touch('Start', [3, ...p]); await wait(80); awa
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); await send('Page.navigate', { url: 'about:blank' }); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?seed=1` }); s = await until(s => s.time > .3); check('reduced motion starts without shake', s.off.join() === 'shake', s.off); await send('Emulation.setEmulatedMedia', { features: [] }); await load('');
   await js(`localStorage.setItem('swarm.zen', 9007199254000000), localStorage.setItem('swarm.average', 91.3)`); await wait(100); await send('Page.navigate', { url: 'about:blank' }); s = await load(''); check('a huge total stays exact', s.zenTotal === 9007199254000000, s.zenTotal); await wait(500); await snap('title-huge');
   if (shots) for (const [W, H, phone] of [[1280, 720], [2731, 1536], [390, 844, true], [844, 390, true], [820, 1000]]) for (const [n, average] of [['stage', 0], ['average', 91.3]]) {   // to look at: the longest scores beside the names
-    await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/index.js` }); await wait(300); await js(`localStorage.setItem('swarm.best', 7082.6), localStorage.setItem('swarm.average', ${average}), localStorage.setItem('swarm.zen', 1284310)`); await load('', W, H, phone); await wait(500); await snap(`scores-${n}-${W}x${H}`);
+    await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/app.js` }); await wait(300); await js(`localStorage.setItem('swarm.best', 7082.6), localStorage.setItem('swarm.average', ${average}), localStorage.setItem('swarm.zen', 1284310)`); await load('', W, H, phone); await wait(500); await snap(`scores-${n}-${W}x${H}`);
   }
   if (shots) for (const [W, H] of [[2731, 1536], [820, 1000]]) { await load('seed=1&stage=2&no-intro', W, H); await wait(300); await key('Space', 1); await wait(500); await key('Space', 0); await until(s => s.phase === 2, 30000); await wait(1200); await pressShare(); await wait(400); await fits(`${W}x${H}`, W, H); await snap(`share-${W}x${H}`); }
   await js('localStorage.clear()');

@@ -36,7 +36,7 @@ export function cursor(hand) { $('canvas').style.cursor = hand ? 'pointer' : 'cr
 export function paused(on) { swarmPaused(on); }
 
 /** @param {Uint8Array} pixels @param {number} w @param {number} h */
-export function picture(pixels, w, h) { swarmPicture(pixels, w, h); }
+export function picture(pixels, w, h) { window.swarmPicture(pixels, w, h); }
 
 /** @param {number} n @returns {Uint8Array} */
 export function readPixels(n) {
@@ -129,7 +129,7 @@ export function setup() {
     setTimeout(notch, 0); window.addEventListener('resize', () => setTimeout(notch, 100));
 }
 
-let swarmPicture, swarmPaused, swarmPhase;
+let swarmPaused, swarmPhase;
 (function () {
   var now = { phase: 0, stage: 1, percent: 0, zen: 0, average: 0, total: 0, best: 0 }, share = $('share'), LABEL = share.textContent, said = 0;
   var file = null, asked = 0, turn = 0, BIG = 1.5e6;   // the picture of this result, as soon as there is one; asked: pressed before that; turn: counts the results
@@ -165,7 +165,7 @@ let swarmPicture, swarmPaused, swarmPhase;
     if (job === null) try { job = new Worker(URL.createObjectURL(new Blob(['onmessage = ' + work], { type: 'text/javascript' }))); job.onmessage = function (e) { if (reply) reply(e.data); }; job.onerror = function () { job = false; if (reply) reply({ blob: null, of: 0 }); }; } catch (e) { job = false; }
     return job || null;
   }
-  window.swarmPicture = swarmPicture = function (px, w, h) {
+  window.swarmPicture = function (px, w, h) {
     var of = turn, by = worker();
     function done(b) {
       reply = null; if (turn !== of) return; if (b) file = new File([b], b.type === 'image/png' ? 'kovageddon.png' : 'kovageddon.jpg', { type: b.type });

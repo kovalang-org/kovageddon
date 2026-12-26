@@ -7,41 +7,56 @@
 - **Challenge mode**: get through 8 stages, what's your highscore?
 - **Zen mode**: endless blasting through procedurally generated swarms.
 
-## Built With Kova
+## Build
 
-**Kova does not target WASM yet.** The web build uses a hack on the experimental branch [`wip/wasm-hack`](https://github.com/kovalang-org/kova/tree/wip/wasm-hack): Kova prints LLVM text, and Emscripten turns it into WebAssembly.
+The simulation, renderer, controls and audio mixer are written in [Kova](https://github.com/kovalang-org/kova). Desktop and browser share the code in [`src/`](src), including the [GLSL shaders](src/shaders). [raylib](https://www.raylib.com) provides the window, input and audio stream. [`js.js`](js.js) connects the page to the browser, including touch input, local scores, fullscreen and sharing.
 
-The whole simulation is written in [Kova](https://github.com/kovalang-org/kova): the rules, enemies, chain reactions, stages and bot, about 2,700 lines in [`src/`](src). The window, drawing, input and sound are C on [raylib](https://www.raylib.com), with GLSL shaders, in [`platform/`](platform). The C will be ported to Kova once Kova is able to target WASM natively.
+Use a development build of Kova with `js.js` and `import c` supported together. The commands below run from this repository on Linux, with `kova` on the PATH. Use a separate raylib checkout **outside** the game directory for each target: the two builds use different compiler flags but the same object filenames.
 
-## Build For Desktop
+### Desktop
 
-You'll need Linux (x86-64), Python 3, Git and a C compiler, the X11 and OpenGL development packages (on Debian and Ubuntu, `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev`), and [Kova](https://github.com/kovalang-org/kova) v0.1.0:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/kovalang-org/kova/main/install.sh | KOVA_VERSION=0.1.0 sh
-```
-
-Then, from the repository root:
+Install Make, a C compiler and the X11 and OpenGL development packages (on Debian or Ubuntu: `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev`). Build a shared raylib once, or use a system installation with the same API:
 
 ```sh
-tools/setup.sh  # fetches raylib
-platform/build.py native --release
-build/native/swarm
+git clone https://github.com/raysan5/raylib ../raylib-desktop
+git -C ../raylib-desktop checkout 9ed7871c5f51a6837124bb8f0acddccd8206e274
+export RAYLIB="$(realpath ../raylib-desktop/src)"
+make -C "$RAYLIB" -j2 RAYLIB_LIBTYPE=SHARED
 ```
 
-The build script has settings for macOS too, but nobody has tried them yet.
-
-`kova test` runs the game's tests.
-
-## Build For Web
-
-On Linux (x86-64) only, with Clang installed as well. This also fetches Emscripten and builds Kova from the experimental branch, at the commit in `kova-commit`:
+In a shell with that `RAYLIB` path:
 
 ```sh
-tools/setup.sh web
-platform/build.py web --release
-python3 -m http.server -d build/web  # then open http://localhost:8000
+export CPATH="$RAYLIB" LIBRARY_PATH="$RAYLIB" LD_LIBRARY_PATH="$RAYLIB"
+kova build --release --out-dir=build/native cmd/desktop
+kova test
+build/native/desktop
 ```
+
+For a reproducible shot, run `build/native/desktop --seed 42 --stage 1 --auto --size 360x240 --at 12 --shot blast.png`. A window system with OpenGL 3.3 is needed even for screenshots.
+
+### Browser
+
+In a fresh shell, activate [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) (tested with 7.0.5) and build raylib for WebGL 2 once:
+
+```sh
+git clone https://github.com/raysan5/raylib ../raylib-web
+git -C ../raylib-web checkout 9ed7871c5f51a6837124bb8f0acddccd8206e274
+export RAYLIB="$(realpath ../raylib-web/src)"
+make -C "$RAYLIB" -j2 PLATFORM=PLATFORM_WEB GRAPHICS=GRAPHICS_API_OPENGL_ES3
+ln -s libraylib.web.a "$RAYLIB/libraylib.a"
+```
+
+Build and serve the page:
+
+```sh
+export KOVA_INTERNAL_WASM=1
+export EMCC_CFLAGS="-I$RAYLIB -L$RAYLIB -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sINITIAL_MEMORY=64MB -sENVIRONMENT=web -Wno-unused-command-line-argument"
+kova build --release --target=browser-wasm --out-dir=build/browser cmd/game
+python3 -m http.server -d build/browser/game
+```
+
+Open <http://localhost:8000/> in a recent browser with WebGL 2 and WebAssembly JSPI. For the same replay, open <http://localhost:8000/?seed=42&stage=1&auto&size=360x240&at=12>. The static site is the entire `build/browser/game/` directory, including its `js/` subdirectory.
 
 ## License
 

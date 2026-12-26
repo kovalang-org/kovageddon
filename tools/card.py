@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes web/card.jpg, the picture that links to the page show: a real frame of the game plus the Kova badge.
 
-    python3 platform/build.py native --release && python3 tools/card.py [OUT.jpg] [-- OTHER GAME OPTIONS]
+    kova build --release --out-dir=build/native cmd/desktop && python3 tools/card.py [OUT.jpg] [-- OTHER GAME OPTIONS]
 
 Needs Google Chrome or Chromium (the badge) and ImageMagick (scaling, JPEG). The game is deterministic, so the frame is always the same one.
 """
@@ -30,7 +30,7 @@ def main():
     lock = ["flock", os.environ["GPU_LOCK"]] if os.environ.get("GPU_LOCK") else []
     with tempfile.TemporaryDirectory() as tmp:
         t = pathlib.Path(tmp)
-        subprocess.run([*lock, ROOT / "build/native/swarm", *scene, "--auto", "--no-intro", "--card", "--quality", "0",
+        subprocess.run([*lock, ROOT / "build/native/desktop", *scene, "--auto", "--no-intro", "--card", "--quality", "0",
                         "--size", f"{W * TIMES}x{H * TIMES}", "--shot", t / "frame.png"], check=True)
         (t / "card.html").write_text(BADGE)
         subprocess.run([*lock, chrome, "--headless=new", "--hide-scrollbars", "--allow-file-access-from-files", f"--user-data-dir={t}/chrome", f"--force-device-scale-factor={TIMES}",

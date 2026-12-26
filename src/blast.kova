@@ -462,11 +462,10 @@ fn (b: mut Blasts)->detonate(x: f32, y: f32, s: f32, detail: f32) {
     b.output.burst = b.output.punch
 }
 
-fn (b: mut Blasts)->events(events: []f32, rows: []f32, arena: f32, detail: f32) {
-    let count: usize = events.len() / 4
+fn (b: mut Blasts)->events(events: []Event, rows: []f32, arena: f32, detail: f32) {
     var kills: i32 = 0
-    for i in 0..<count {
-        if events[i * 4] == EV_KILL {
+    for event in events {
+        if event.kind == EventKind.Kill {
             kills += 1
         }
     }
@@ -477,39 +476,27 @@ fn (b: mut Blasts)->events(events: []f32, rows: []f32, arena: f32, detail: f32) 
     let room: f32 = 1.0 - f32(b.flames.len()) / f32(MAX_FLAMES)
     let share: f32 = 14.0 / f32(math::max(kills, 14)) * (0.35 + 0.65 * detail)
     let grow: f32 = 1.0 + 0.35 * math::min(f32(kills) / 60.0, 1.6)
-    for i in 0..<count {
-        let e: []f32 = events[(i * 4)..][..<4]
-        let x: f32 = e[1]
-        let y: f32 = e[2]
-        let s: f32 = e[3]
-        if e[0] == EV_KILL {
-            let colour: [3]f32 = b.colour(x, y, arena)
-            b->burst(x, y, s, colour, room, share, grow)
-        } else if e[0] == EV_DETONATE {
-            b->detonate(x, y, s, detail)
-        } else if e[0] == EV_CHAIN {
-            let colour: [3]f32 = b.colour(x, y, arena)
-            b->front(x, y, 38.0, 0.7, 0.25 + 0.5 * s, colour)
-            b.output.punch = math::max(b.output.punch, 0.2 + 0.3 * s)
-        } else if e[0] == EV_HURT {
-            b.output.hurt = 1.0
-            b->dent(x, y, 3.0, 0.2)
-        } else if e[0] == EV_DASH {
-            b->dent(x, y, 2.0, 0.12)
-        } else if e[0] == 5.0 {
-            b.random->scatter(
-                mut b.embers,
-                MAX_EMBERS,
-                24,
-                x,
-                y,
-                12.0,
-                0.13,
-                0.7,
-                13.0,
-                [0.5, 1.0, 0.7],
-            )
-            b->dent(x, y, 2.5, 0.1)
+    for event in events {
+        let x: f32 = event.x
+        let y: f32 = event.y
+        let s: f32 = event.strength
+        match event.kind {
+            EventKind.Kill => {
+                let colour: [3]f32 = b.colour(x, y, arena)
+                b->burst(x, y, s, colour, room, share, grow)
+            }
+            EventKind.Detonate => b->detonate(x, y, s, detail)
+            EventKind.Chain => {
+                let colour: [3]f32 = b.colour(x, y, arena)
+                b->front(x, y, 38.0, 0.7, 0.25 + 0.5 * s, colour)
+                b.output.punch = math::max(b.output.punch, 0.2 + 0.3 * s)
+            }
+            EventKind.Hurt => {
+                b.output.hurt = 1.0
+                b->dent(x, y, 3.0, 0.2)
+            }
+            EventKind.Dash => b->dent(x, y, 2.0, 0.12)
+            _ => {}
         }
     }
 }
@@ -736,7 +723,7 @@ fn (b: Blasts).append_particles(out: mut []f32, start: usize) usize {
 }
 
 fn (p: mut Presentation)->effects(
-    events: []f32,
+    events: []Event,
     rows: []f32,
     arena: f32,
     style: u32,

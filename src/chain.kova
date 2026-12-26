@@ -36,7 +36,7 @@ fn (g: mut Game)->detonate(charge: f32, forced: bool) {
     g.fx->burst(x, y, 0.0, 0.0, 60 + u32(120.0 * charge), 16.0 + 20.0 * charge, 0.26, tint)
     g.flash = math::max(g.flash, 0.3 + 0.4 * charge)
     g.shake = math::max(g.shake, 0.3 + 0.4 * charge)
-    g->emit(EV_DETONATE, x, y, math::max(charge, 0.3))
+    g->emit(EventKind.Detonate, x, y, math::max(charge, 0.3))
 }
 
 fn blast_radius(charge: f32) f32 {
@@ -172,7 +172,7 @@ fn (g: mut Game)->explode(at: usize) {
         } else {
             strength = 0.15 + 0.5 * math::min(f32(e.hop) / 30.0, 1.0)
         }
-        g->emit(EV_KILL, e.x, e.y, strength)
+        g->emit(EventKind.Kill, e.x, e.y, strength)
     }
 }
 
@@ -183,7 +183,7 @@ fn (g: mut Game)->tally() {
         if goal > g.chain.milestone && g.chain.count >= goal {
             g.chain.milestone = goal
             let strength = f32(math::log2(f64(goal) / 12.5) / 9.0)
-            g->emit(EV_CHAIN, g.chain.x, g.chain.y, strength)
+            g->emit(EventKind.Chain, g.chain.x, g.chain.y, strength)
             g.flash = math::max(g.flash, 0.12 + 0.4 * strength)
         }
     }
@@ -199,7 +199,7 @@ fn (g: mut Game)->conclude() {
     let share: f32 = g.share()
     g.act = ACT_RESULT
     g.act_tick = g.stage_tick
-    g->emit(EV_RESULT, g.chain.x, g.chain.y, share)
+    g->emit(EventKind.Result, g.chain.x, g.chain.y, share)
     if g.demo {
         return
     }
@@ -216,6 +216,6 @@ fn (g: mut Game)->conclude() {
     if share >= STAGE[at].target {
         g.flash = 0.5
     } else {
-        g->emit(EV_GAME_OVER, g.player.x, g.player.y, 1.0)
+        g->emit(EventKind.GameOver, g.player.x, g.player.y, 1.0)
     }
 }

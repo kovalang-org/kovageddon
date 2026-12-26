@@ -4,6 +4,7 @@
 // platform cuts time into frames doesn't change what happens; only when inputs arrive does.
 // Everything lives in `Game`. A step allocates nothing.
 
+import std
 import std::math
 
 const STEP: f32 = 1.0 / 60.0
@@ -26,20 +27,22 @@ const ACT_HERD: u32 = 0
 const ACT_CHAIN: u32 = 1
 const ACT_RESULT: u32 = 2
 
-const EV_KILL: f32 = 1.0
-const EV_DETONATE: f32 = 2.0
-const EV_HURT: f32 = 3.0
-const EV_DASH: f32 = 4.0
-const EV_CHAIN: f32 = 6.0
-const EV_GAME_OVER: f32 = 7.0
-const EV_WAVE: f32 = 8.0
-const EV_START: f32 = 9.0
-const EV_RESULT: f32 = 10.0
+enum EventKind implements std::Equality {
+    Kill,
+    Detonate,
+    Hurt,
+    Dash,
+    Chain,
+    GameOver,
+    Wave,
+    Start,
+    Result,
+}
 
 const MAX_EVENTS: usize = 256
 
 struct Event {
-    kind: f32,
+    kind: EventKind,
     x: f32,
     y: f32,
     strength: f32,
@@ -253,9 +256,9 @@ fn (g: mut Game)->reset(stage: u32, demo: bool, seed: u64) {
 }
 
 fn (g: mut Game)->announce(fresh: bool) {
-    g->emit(EV_START, 0.0, 0.0, 1.0)
+    g->emit(EventKind.Start, 0.0, 0.0, 1.0)
     if fresh {
-        g->emit(EV_WAVE, 0.0, 0.0, f32(g.stage) / f32(STAGES))
+        g->emit(EventKind.Wave, 0.0, 0.0, f32(g.stage) / f32(STAGES))
     }
 }
 
@@ -308,9 +311,9 @@ fn (g: mut Game)->proceed() {
 }
 
 // The last 32 places are kept for events rarer than a kill.
-fn (g: mut Game)->emit(kind: f32, x: f32, y: f32, strength: f32) {
+fn (g: mut Game)->emit(kind: EventKind, x: f32, y: f32, strength: f32) {
     var room: usize = MAX_EVENTS
-    if kind == EV_KILL {
+    if kind == EventKind.Kill {
         room -= 32
     }
     if g.events.len() < room {
@@ -360,17 +363,11 @@ pub fn (g: mut Game)->frame(
     }
 }
 
-// Copies out as many whole rows as fit.
-pub fn (g: mut Game)->drain_events(out: mut []f32) usize {
-    var n: usize = 0
-    for e in g.events {
-        if out.len() - n < 4 {
-            break
+fn (g: Game).has_event(kind: EventKind) bool {
+    for event in g.events {
+        if event.kind == kind {
+            return true
         }
-        out[n..<(n + 4)] = [e.kind, e.x, e.y, e.strength]
-        n += 4
     }
-    // What didn't fit waits for the next call.
-    g.events->drop_first(n / 4)
-    return n
+    return false
 }

@@ -83,7 +83,7 @@ fn (a: mut App)->leave() {
     a.wide = 0.0
     a.start_t = 0.0
     a.corner_t = 0.0
-    a.held = 0
+    a.game.events->keep_first(0)
     a.kept = false
     a->pause(false)
     a.fire_lock = true

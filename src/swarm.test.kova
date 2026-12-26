@@ -93,7 +93,6 @@ test "out buffers are never overrun" {
         testing::expect(rows == len / 10 * 10)
         let hud: usize = g.hud(mut out[..<len])
         testing::expect(hud <= len)
-        testing::expect(g->drain_events(mut out[..<len]) <= len)
         for v in out[len..] {
             testing::expect(v == -7.5)
         }

@@ -79,7 +79,7 @@ fn (g: mut Game)->drive(want: Input) {
         p.dash_wait = DASH_WAIT
         p.safe = math::max(p.safe, DASH_TIME + 0.12)
         g.fx->burst(p.x, p.y, 0.0, 0.0, 24, 10.0, 0.22, Tint{ r: 0.3, g: 0.9, b: 1.0 })
-        g->emit(EV_DASH, p.x, p.y, 1.0)
+        g->emit(EventKind.Dash, p.x, p.y, 1.0)
     }
     var release: f32 = 0.0
     if !want.fire {
@@ -190,7 +190,7 @@ fn (g: mut Game)->hurt() {
     g.flash = 0.5
     g.shake = 1.0
     g.kick = 1.0
-    g->emit(EV_HURT, x, y, 1.0)
+    g->emit(EventKind.Hurt, x, y, 1.0)
     let red = Tint{ r: 1.0, g: 0.15, b: 0.2 }
     g.fx->ring(x, y, 40.0, 0.45, 1.5, red)
     g.fx->burst(x, y, 0.0, 0.0, 60, 22.0, 0.3, red)

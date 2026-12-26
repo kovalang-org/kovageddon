@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes web/card.jpg, the picture that links to the page show: a real frame of the game plus the Kova badge.
+"""Makes card.jpg, the picture that links to the page show: a real frame of the game plus the Kova badge.
 
     kova build --release --out-dir=build/native cmd/desktop && python3 tools/card.py [OUT.jpg] [-- OTHER GAME OPTIONS]
 
@@ -21,7 +21,7 @@ def main():
     args = sys.argv[1:]
     scene = args[args.index("--") + 1:] if "--" in args else SCENE
     args = args[:args.index("--")] if "--" in args else args
-    out = pathlib.Path(args[0]).resolve() if args else ROOT / "web/card.jpg"
+    out = pathlib.Path(args[0]).resolve() if args else ROOT / "card.jpg"
     chrome = next((c for c in ("google-chrome", "chromium", "chromium-browser", "chrome") if shutil.which(c)), None)
     magick = shutil.which("magick") or shutil.which("convert")
     if not chrome or not magick:

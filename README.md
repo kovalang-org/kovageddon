@@ -2,7 +2,7 @@
 
 **Play now on your browser: <https://games.kovalang.org/kovageddon/>**
 
-[![Kovageddon](web/card.jpg)](https://games.kovalang.org/kovageddon/)
+[![Kovageddon](card.jpg)](https://games.kovalang.org/kovageddon/)
 
 - **Challenge mode**: get through 8 stages, what's your highscore?
 - **Zen mode**: endless blasting through procedurally generated swarms.
@@ -56,7 +56,7 @@ kova build --release --target=browser-wasm --out-dir=build/browser cmd/game
 python3 -m http.server -d build/browser/game
 ```
 
-Open <http://localhost:8000/> in a recent browser with WebGL 2 and WebAssembly JSPI. For the same replay, open <http://localhost:8000/?seed=42&stage=1&auto&size=360x240&at=12>. The static site is the entire `build/browser/game/` directory, including its `js/` subdirectory.
+Open <http://localhost:8000/> in a recent browser with WebGL 2 and WebAssembly JSPI. For the same replay, open <http://localhost:8000/?seed=42&stage=1&auto&size=360x240&at=12>. Run `python3 tools/site.py` after building to stage the entire game and its social preview in `build/site/`.
 
 ## License
 

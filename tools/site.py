@@ -11,6 +11,8 @@ def main():
     shutil.rmtree(site, ignore_errors=True)
     game = site / 'kovageddon'
     shutil.copytree(ROOT / 'build/browser/game', game)
+    # Files under web/ are fetched into the game before it starts. Only link previews need this.
+    shutil.copy(ROOT / "card.jpg", game)
     (site / '_redirects').write_text('/ /kovageddon/ 302\n')
     print(site)
 

@@ -1,0 +1,24 @@
+import c
+import std::testing
+
+// Cross the wrap twice. A burst may lose its newest notes, never overwrite
+// unread ones, and cannot prevent mute from taking effect on the next pull.
+#c(never_blocks)
+test "a full audio queue preserves order and does not lose mute" {
+    var mixer = Mixer.new()
+    let a = Audio{ stream: c::AudioStream.zero(), enabled: true, .. }
+    for _ in 0..<2 {
+        for i in 0..<c::AUDIO_SLOTS {
+            a.state(1, f32(i), 0, 0)
+        }
+        c::audio_set(MUTED)
+        mixer->receive()
+        testing::expect(mixer.mute)
+        testing::expect(mixer.tension == f32(c::AUDIO_SLOTS - 2))
+        c::audio_set(0)
+        a.play(SND_TICK, 0.5, 1, 0, 0)
+        mixer->receive()
+        testing::expect(!mixer.mute)
+    }
+    testing::expect(mixer.age == 2)
+}

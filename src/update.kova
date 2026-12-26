@@ -86,7 +86,7 @@ fn (a: mut App)->advance(dt: f32, input: Controls) usize {
                 a.held = n
                 a.breath = BREATH
                 a.drain = 1.0
-                c::audio_send(HUSH, BREATH + 0.01, 0, 0, 0)
+                a.audio.hush(BREATH + 0.01)
                 return 0
             }
         }
@@ -142,8 +142,7 @@ fn (a: mut App)->update(dt: f32, px: f32, py: f32) {
         }
     }
     let input: Controls = a->controls(px, py, dt)
-    if input.any && !a.opts.offline() && !a.audio_started {
-        a.audio_started = true
+    if input.any && a.audio.live && !a.audio.enabled {
         a.audio->start()
     }
     a.start_t = math::max(0.0, a.start_t - dt)

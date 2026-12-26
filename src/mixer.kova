@@ -8,8 +8,11 @@ import std::math
 const LIMITS: [18]usize = [16, 2, 2, 2, 3, 1, 1, 2, 1, 1, 1, 3, 1, 2, 3, 2, 3, 5]
 const ECHO: usize = 15876
 const BLOCK: usize = 1024
+// Nonnegative commands are sample indices. The other two reuse the four
+// payload floats for (scene, tension, charge, slow) or (seconds, 0, 0, 0).
 const SCENE: i32 = -1
 const HUSH: i32 = -2
+const MUTED: i32 = 4
 
 struct Audio {
     stream: c::AudioStream,
@@ -93,6 +96,7 @@ fn (a: mut Audio)->open(m: mut Mixer) {
         c::CloseAudioDevice()
         return
     }
+    // m lives outside App, unmoved and untouched by the game until close.
     c::audio_bind(stream, ptr::of(mut m), render_audio)
     a.stream = stream
     a.live = true
@@ -100,12 +104,10 @@ fn (a: mut Audio)->open(m: mut Mixer) {
 
 #c(thread_bound)
 fn (a: mut Audio)->start() {
-    if a.live {
-        let stream: c::AudioStream = mem::replace(mut a.stream, c::AudioStream.zero())
-        c::PlayAudioStream(stream)
-        a.enabled = true
-        a.stream = stream
-    }
+    let stream: c::AudioStream = mem::replace(mut a.stream, c::AudioStream.zero())
+    c::PlayAudioStream(stream)
+    a.enabled = true
+    a.stream = stream
 }
 
 #c(thread_bound)
@@ -133,13 +135,21 @@ fn (a: Audio).state(scene: i32, tension: f32, charge: f32, slow: f32) {
 }
 
 #c(never_blocks)
+fn (a: Audio).hush(seconds: f32) {
+    if a.enabled {
+        c::audio_send(HUSH, seconds, 0, 0, 0)
+    }
+}
+
+#c(never_blocks)
 fn (m: mut Mixer)->receive() {
     let bits: i32 = c::audio_get()
-    m.mute = (bits & 4) != 0
+    m.mute = (bits & MUTED) != 0
     m.music = (bits & OFF_MUSIC) == 0
     m.sound = (bits & OFF_SOUND) == 0
     var e = c::AudioEvent.zero()
-    for _ in 0..<256 {
+    // Bound the work even if the producer refills slots during a pull.
+    for _ in 0..<c::AUDIO_SLOTS {
         if !c::audio_take(mut e) {
             break
         }

@@ -26,7 +26,7 @@ struct Controls {
 
 #c(never_blocks)
 fn (a: App).sound_set() {
-    c::audio_set((a.off & (OFF_MUSIC | OFF_SOUND)) | (flag(a.muted || a.hidden) << 2))
+    c::audio_set((a.off & (OFF_MUSIC | OFF_SOUND)) | (flag(a.muted || a.hidden) * MUTED))
 }
 
 #c(never_blocks)

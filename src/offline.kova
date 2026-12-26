@@ -102,7 +102,7 @@ fn (a: mut App)->record() {
         c::fwrite(header, 4, 11, wav)
     }
     var mixer = Mixer.new()
-    a.audio.enabled = true
+    a.audio.enabled = wav != null
     var peak: f32 = 0.0
     var next: usize = 0
     var profile = Profile{ .. }

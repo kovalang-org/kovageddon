@@ -1,6 +1,5 @@
-import std
 import swarm
 
-fn main(io: std::Io) {
-    swarm::play(io)
+fn main() {
+    swarm::play()
 }

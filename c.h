@@ -99,3 +99,4 @@ typedef struct { float x0, y0, x1, y1, half, glow, shadow, pad, r, g, b, a; } Hu
 #define GL_TIME_ELAPSED 0x88BF
 #endif
 #include "src/audio.h"
+#include "src/page.h"

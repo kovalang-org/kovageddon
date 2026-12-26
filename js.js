@@ -149,48 +149,60 @@ export function stats(hash, renderer, data) {
   };
 }
 
-// Never retain a view into wasm memory. The next animation frame takes one
-// snapshot of pointer state. Wake on blur and pagehide too, even without frames.
+// The animation loop may already be suspended when these events arrive.
+// A cached page still owns its game; only a permanent pagehide releases it.
+function watchPage(visibility, finish) {
+  function away() {
+    if (visibility) visibility(true);
+  }
+  function resume() {
+    if (visibility) visibility(document.hidden);
+  }
+  window.addEventListener('pagehide', (e) => {
+    away();
+    if (!e.persisted && visibility) {
+      visibility = null;
+      finish();
+    }
+  });
+  window.addEventListener('pageshow', resume);
+  window.addEventListener('blur', away);
+  window.addEventListener('focus', resume);
+  document.addEventListener('visibilitychange', resume);
+  resume();
+}
+
 // Indices shared with App.web: mouse (0–3), stick and buttons (4–13),
 // mouse seen and tap (14–16), pause target and tap (17–20), safe area
-// (21–22), visibility (23). The final three are save, width and height.
-const input = new Float32Array(27);
-let wake;
-function away(hidden, save) {
-  input[23] = hidden ? 1 : 0;
-  if (save) input[24] = 1;
-  if (wake) wake();
+// (21–22), width and height (23–24).
+const input = new Float32Array(25);
+/** @param {Float32Array} box */
+export function corner(box) {
+  input.set(box, 17);
 }
-/** @param {number} fw @param {number} fh @param {Float32Array} corner @returns {Promise<Float32Array>} */
-export function nextFrame(fw, fh, corner) {
-  input.set(corner, 17);
-  return new Promise((resolve) => {
-    const id = requestAnimationFrame(deliver);
-    function deliver() {
-      wake = null;
-      cancelAnimationFrame(id);
-      const d = Math.min(window.devicePixelRatio || 1, 2),
-        c = $('canvas');
-      let W = fw || Math.round(c.clientWidth * d),
-        H = fh || Math.round(c.clientHeight * d);
-      const k = Math.min(1, Math.sqrt(4.2e6 / (W * H)));
-      W = Math.max(16, Math.round(W * k));
-      H = Math.max(16, Math.round(H * k)); // at most about 1440p
-      if (c.width !== W || c.height !== H) {
-        c.width = W;
-        c.height = H;
-      }
-      input[25] = W;
-      input[26] = H;
-      resolve(input.slice());
-      input[3] = input[7] = input[8] = input[20] = input[24] = 0;
-    }
-    wake = deliver;
-  });
+/** @param {number} fw @param {number} fh @returns {Float32Array} */
+export function frameInput(fw, fh) {
+  const d = Math.min(window.devicePixelRatio || 1, 2),
+    c = $('canvas');
+  let W = fw || Math.round(c.clientWidth * d),
+    H = fh || Math.round(c.clientHeight * d);
+  const k = Math.min(1, Math.sqrt(4.2e6 / (W * H)));
+  W = Math.max(16, Math.round(W * k));
+  H = Math.max(16, Math.round(H * k)); // at most about 1440p
+  if (c.width !== W || c.height !== H) {
+    c.width = W;
+    c.height = H;
+  }
+  input[23] = W;
+  input[24] = H;
+  const snapshot = input.slice();
+  input[3] = input[7] = input[8] = input[20] = 0;
+  return snapshot;
 }
 
 /** @returns {void} */
 export function setup() {
+  Module.watchPage = watchPage;
   // raylib's Web Audio backend installs touchend and click handlers.
   // A keyboard player may never click.
   window.addEventListener('keydown', () => window.miniaudio?.unlock(), { once: true });
@@ -324,12 +336,6 @@ export function setup() {
     input[2] = 0;
     fingers.clear();
     refresh();
-    away(true, false);
-  });
-  window.addEventListener('focus', () => away(false, false));
-  window.addEventListener('pagehide', () => away(true, true));
-  document.addEventListener('visibilitychange', () => {
-    away(document.hidden, document.hidden);
   });
   const notch = () => {
     const s = getComputedStyle(document.documentElement),

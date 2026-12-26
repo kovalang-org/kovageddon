@@ -3,7 +3,17 @@ import js
 import std
 import std::math
 
-pub fn play(io: std::Io) {
+struct Page {
+    app: App,
+    mixer: Mixer,
+}
+
+#c(thread_bound)
+pub fn play() {
+    c::page_run(start_page, tick, visibility)
+}
+
+export c fn create_page(io: std::Io) Page {
     let args: List<String> = js::options()
     let opts: Options = Options.parse(args) ?? Options{ .. }
     opts.open_window()
@@ -13,37 +23,53 @@ pub fn play(io: std::Io) {
     }
     app->save()
     app.sound_set()
-    var mixer = Mixer.new()
-    // Install raylib's gesture handlers before the first tap.
-    if app.opts.at.len() == 0 && app.opts.bench == 0 {
-        app.audio->open(mut mixer)
+    return Page{ app: own app, mixer: Mixer.new() }
+}
+
+// Only bind the stream once the C ABI has put Page at its final address.
+c fn start_page(page: mut Page) {
+    if page.app.opts.at.len() == 0 && page.app.opts.bench == 0 {
+        page.app.audio->open(mut page.mixer)
     }
     js::setup()
+}
+
+#c(thread_bound)
+export c fn close_page(page: mut Page) {
+    page.app.audio->close()
+    c::CloseWindow()
+}
+
+export c fn drop_page(page: own Page) {}
+
+c fn visibility(page: mut Page, hidden: bool) {
+    page.app->visibility(hidden)
+}
+
+fn (app: mut App)->visibility(hidden: bool) {
+    app.hidden = hidden
+    app.away = hidden
+    app.sound_set()
+    app->pause_away()
+    if hidden {
+        app->keep()
+        app.stats()
+    }
+}
+
+c fn tick(page: mut Page) {
+    if !page.app.hidden {
+        page.app->frame_input()
+    }
+}
+
+fn (app: mut App)->frame_input() {
     let fw: f64 = f64(app.opts.w * i32(app.opts.sized))
     let fh: f64 = f64(app.opts.h * i32(app.opts.sized))
-    for {
-        let frame: List<f32>!js::Error = js::nextFrame(fw, fh, app.corner, io)
-        if frame.error != null {
-            app.audio->close()
-            return
-        }
-        app.web = PageInput.read(frame)
-        if app.hidden != (frame[23] > 0.0) {
-            app.hidden = frame[23] > 0.0
-            app.away = app.hidden
-            app.sound_set()
-            app->pause_away()
-            if app.hidden {
-                app.stats()
-            }
-        }
-        if frame[24] > 0.0 {
-            app->keep()
-        }
-        if !app.hidden {
-            app->page_frame(i32(frame[25]), i32(frame[26]))
-        }
-    }
+    let frame: List<f32> = js::frameInput(fw, fh)
+    app.web = PageInput.read(frame)
+    app->page_frame(i32(frame[23]), i32(frame[24]))
+    js::corner(app.corner)
 }
 
 #c(thread_bound)

@@ -53,8 +53,8 @@ function fail(message) {
   load.classList.remove('done');
   load.textContent = message;
 }
-if (!globalThis.WebAssembly?.Suspending || !WebAssembly.promising) {
-  fail('Kovageddon needs WebAssembly JSPI. Please try a newer browser.');
+if (!globalThis.WebAssembly) {
+  fail('Kovageddon needs WebAssembly. Please try a newer browser.');
 } else {
   const stopped = () => fail('Kovageddon stopped working. Reload the page to try again.');
   window.addEventListener('error', stopped);

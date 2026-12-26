@@ -1,9 +1,10 @@
 # Audio callback contract
 
 There is one game and one stream. `App` owns the producer and the raylib handle,
-**not** the mixer. `desktop` and `play` each keep a separate `Mixer` local at
-one address from registration through close. After `open`, only `render_audio`
-uses that local. Recording never opens the device; it consumes the same commands
+**not** the mixer. The desktop keeps a `Mixer` local. In the browser the mixer
+and `App` are separate fields in one `Page` owned through Kova's C ABI.
+Both mixers stay at one address from registration through close. After `open`,
+only `render_audio` uses the mixer. Recording never opens the device; it consumes the same commands
 and renders 735 stereo frames per simulation step.
 
 `src/audio.h` is all the audio C beyond the raylib and math imports:
@@ -23,13 +24,21 @@ and renders 735 stereo frames per simulation step.
   a final mute on blur cannot be dropped or need a subsequent frame. No voice,
   sequence, synthesis or DSP code is in C.
 
-## Kova a4573b10c
+## Browser (Kova 2a2158f44)
 
-**Browser.** `lib/runtime/os/browser/tasks.h` explicitly reserves the stack
-below suspended `main` for calls from the page. ScriptProcessor runs between
-JS turns, while the main task waits for `nextFrame`. The callback is synchronous:
-no waits, tasks or calls back into page JS. The ring isn't needed for concurrency
-here, but lets both targets and the WAV use the same producer and consumer.
+`create_page` returns an owned opaque pointer. Only then does `start_page`
+bind the mixer and install the first-gesture handlers. Emscripten keeps the
+runtime alive when `main` returns. The frame, ScriptProcessor and visibility
+callbacks run synchronously on separate turns of the same thread. No callback
+waits. The ring isn't needed for concurrency here, but lets both targets and
+the WAV use the same producer and consumer.
+
+Blur, a hidden document and `pagehide` mute, pause, save and publish stats
+without waiting for another frame. A cached page keeps its stream and `Page`
+for `pageshow`. On permanent `pagehide`, `finish_page` cancels the loop,
+closes the stream and window in place, then returns ownership to `drop_page`.
+
+## Desktop (Kova a4573b10c)
 
 **Linux x86-64.** `docs/c-abi.md` promises first entry on any host thread for
 *library exports*, not for `c fn` pointers in an executable. This is a tested

@@ -229,7 +229,7 @@ int hud_build(HudSeg *o, const HudIn *in) {
         text(LOGO, cx - off, y, sz*1.0f, .5f, .15f, sz*.17f, MAG, .85f); text(LOGO, cx + off, y, sz, .5f, .15f, sz*.17f, CYAN, .85f); text(LOGO, cx, y, sz, .5f, .085f, 0, WHITE, 1);
         text("ONE BLAST. KILL THEM ALL.", cx, y + sz*1.45f, U*2.5f, .5f, .13f, U*.7f, WHITE, .95f);
         HudBox at[5]; hud_choices(in->w, in->h, false, at); float top = y + sz*1.45f + U*6, room = at[0].y - U*(touch ? 5 : 3) - top;
-        float gh = fminf(room, tall && touch ? W*.95f : H*.34f); guide_draw(in->device, cx, top + (room - gh)*.5f, W*.94f, gh, tall, in->time);
+        float gh = fminf(room, tall && touch ? W*.95f : H*.34f); n += swarm_guide(in->device, cx, top + (room - gh)*.5f, W*.94f, gh, tall, in->time, out + n, HUD_MAX_SEGS - n);
         char score[48] = ""; const char *more = "";
         if (in->best_average > 0) { snprintf(score, sizeof score, "AVERAGE: %.1f%%", in->best_average); more = "HIGHSCORE"; }
         else if (in->best_stage > 0) { snprintf(score, sizeof score, "STAGE %d: %.1f%%", in->best_stage, in->best_pct); more = "HIGHSCORE"; }
@@ -325,4 +325,15 @@ int hud_picture(HudSeg *o, int w, int h, const float *hd, double zen_total) {
     text(c, m, ty, ts, 0, .14f, ts*.2f, line, 1);
     text("GAMES.KOVALANG.ORG/KOVAGEDDON", m, by, small, 0, .145f, 0, WHITE, 1); text("BUILT WITH KOVA", W - m, by, small, 1, .145f, 0, WHITE, 1);
     const float icon = small*1.7f; kova_icon(W - m - text_width("BUILT WITH KOVA", small) - icon*1.35f, by + small*.5f - icon*.5f, icon); return n;
+}
+#define TAU 6.2831853f
+void box(float x, float y, float w, float h, float r, float half, Col c, float a) {
+    seg(x + r, y, x + w - r, y, half, 0, .3f, c, a); seg(x + r, y + h, x + w - r, y + h, half, 0, .3f, c, a);
+    seg(x, y + r, x, y + h - r, half, 0, .3f, c, a); seg(x + w, y + r, x + w, y + h - r, half, 0, .3f, c, a);
+    arc(x + r, y + r, r, TAU*.5f, TAU*.75f, half, 0, c, a); arc(x + w - r, y + r, r, TAU*.75f, TAU, half, 0, c, a);
+    arc(x + w - r, y + h - r, r, 0, TAU*.25f, half, 0, c, a); arc(x + r, y + h - r, r, TAU*.25f, TAU*.5f, half, 0, c, a);
+}
+void fill(float x, float y, float w, float h, float r, Col c, float a) {
+    r = fminf(r, fminf(w, h)*.5f); int k = (int)ceilf(h/r); if (k < 2) k = 2;
+    for (int i = 0; i < k; i++) { float v = y + r + (h - 2*r)*(float)i/(float)(k - 1); seg(x + r, v, x + w - r, v, r, 0, 0, c, a); }
 }

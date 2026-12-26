@@ -1,0 +1,808 @@
+// One clock drives the demonstration and the hands playing it.
+import c
+import std::math
+
+const LOOP: f32 = 3.2
+const DASH_AT: f32 = 1.15
+const DASH_END: f32 = 1.35
+const HOLD_AT: f32 = 1.5
+const FREE_AT: f32 = 2.4
+
+struct Point {
+    x: f32,
+    y: f32,
+}
+
+struct Guide {
+    t: f32 = 0.0,
+    charge: f32 = 0.0,
+    held: f32 = 0.0,
+    dash: f32 = 0.0,
+    freed: f32 = -1.0,
+    dx: f32 = 0.0,
+    dy: f32 = 0.0,
+    a: f32 = 0.0,
+}
+
+// Fast in the dash, slow while charging. One lap per loop.
+fn progress(time: f32) f32 {
+    let times: [6]f32 = [0.0, DASH_AT, DASH_END, HOLD_AT, FREE_AT, LOOP]
+    let rates: [5]f32 = [1.0, 3.4, 0.8, 0.3, 0.9]
+    var distance: f32 = 0.0
+    var total: f32 = 0.0
+    for i in 0..<rates.len() {
+        total += (times[i + 1] - times[i]) * rates[i]
+        let elapsed: f32 = math::min(time, times[i + 1]) - times[i]
+        if elapsed > 0.0 {
+            distance += elapsed * rates[i]
+        }
+    }
+    if time < 0.0 {
+        distance = time
+    } else if time > LOOP {
+        distance = total + time - LOOP
+    }
+    return distance / total
+}
+
+// Cross the middle of a figure eight at the instant of release.
+#c(never_blocks)
+fn flight(t: f32) Point {
+    let u: f32 = 0.5 + progress(t) - progress(FREE_AT)
+    return Point{ x: c::sinf(TAU * u), y: 0.8 * c::sinf(TAU * 2.0 * u) }
+}
+
+#c(never_blocks)
+fn Guide.at(time: f32) Guide {
+    let t: f32 = c::fmodf(time, LOOP)
+    let a: Point = flight(t - 0.02)
+    let b: Point = flight(t + 0.02)
+    let x: f32 = b.x - a.x
+    let y: f32 = (b.y - a.y) * 0.6
+    let length: f32 = math::sqrt(x * x + y * y) + 0.000001
+    let held: f32 = choose(t > HOLD_AT && t < FREE_AT, 1.0, 0.0)
+    return Guide{
+        t: t,
+        charge: held * clamp01((t - HOLD_AT) / (FREE_AT - HOLD_AT - 0.1)),
+        held: held,
+        dash: choose(t > DASH_AT - 0.06 && t < DASH_END + 0.1, 1.0, 0.0),
+        freed: choose(t > FREE_AT, t - FREE_AT, -1.0),
+        dx: x / length,
+        dy: y / length,
+        a: smooth(t / 0.2) * smooth((LOOP - t) / 0.2),
+    }
+}
+
+fn charge_colour(q: f32) Tint {
+    if q < 0.5 {
+        return CYAN.mix(WHITE, q * 2.0)
+    }
+    return WHITE.mix(AMBER, q * 2.0 - 1.0)
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->word_hold(x: f32, y: f32, size: f32, ax: f32) {
+    let g: Guide = ink.guide
+    if g.freed >= 0.0 {
+        let pop: f32 = c::expf(-g.freed * 7.0)
+        ink->word("LET GO", x, y, size * (1.0 + 0.18 * pop), ax, AMBER, 1.0)
+    } else {
+        ink->word("HOLD", x, y, size, ax, CYAN, g.held)
+    }
+}
+
+fn (ink: mut Ink)->guide_draw(
+    device: i32,
+    cx: f32,
+    top: f32,
+    w: f32,
+    h: f32,
+    tall: bool,
+    time: f32,
+) {
+    ink.guide = Guide.at(time)
+    if device == c::DEVICE_TOUCH {
+        let line: f32 = math::max(math::min(w, h) * 0.0042, 0.8)
+        ink->phone(
+            cx,
+            top,
+            w,
+            h,
+            tall,
+            choose(tall, line, line * 1.6),
+            math::max(math::min(w, h * 2.0) * 0.027, 9.0),
+        )
+        return
+    }
+    let height: f32 = math::min(h, w * 0.3)
+    let y: f32 = top + (h - height) * 0.5
+    let line: f32 = math::max(height * 0.0062, 0.8)
+    let size: f32 = math::max(height * 0.066, 7.0)
+    if device == c::DEVICE_PAD {
+        ink->pad(cx, y, height, line, size)
+    } else {
+        ink->mouse(cx, y, w, height, line, size)
+    }
+}
+
+fn (ink: mut Ink)->box(x: f32, y: f32, w: f32, h: f32, r: f32, half: f32, colour: Tint, a: f32) {
+    ink->seg(x + r, y, (x + w) - r, y, half, 0, 0.3, colour, a)
+    ink->seg(x + r, y + h, (x + w) - r, y + h, half, 0, 0.3, colour, a)
+    ink->seg(x, y + r, x, (y + h) - r, half, 0, 0.3, colour, a)
+    ink->seg(x + w, y + r, x + w, (y + h) - r, half, 0, 0.3, colour, a)
+    ink->arc(x + r, y + r, r, TAU * 0.5, TAU * 0.75, half, 0, colour, a)
+    ink->arc((x + w) - r, y + r, r, TAU * 0.75, TAU, half, 0, colour, a)
+    ink->arc((x + w) - r, (y + h) - r, r, 0, TAU * 0.25, half, 0, colour, a)
+    ink->arc(x + r, (y + h) - r, r, TAU * 0.25, TAU * 0.5, half, 0, colour, a)
+}
+
+fn (ink: mut Ink)->word(s: String, x: f32, y: f32, size: f32, ax: f32, on: Tint, lit: f32) {
+    ink->text(
+        s,
+        x,
+        y - (size * 0.5),
+        size,
+        ax,
+        0.15,
+        (size * 0.35) * lit,
+        DIM.mix(on, lit),
+        0.75 + (0.25 * lit),
+    )
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->scene(cx: f32, cy: f32, w: f32, h: f32, line: f32, cursor: bool) {
+    let t: f32 = ink.guide.t
+    let ax: f32 = w * 0.38
+    let ay: f32 = h * 0.36
+    let reach: f32 = h * 0.34
+    let s: f32 = h * 0.075
+    let p: Point = flight(t)
+    let x: f32 = cx + (p.x * ax)
+    let y: f32 = cy + (p.y * ay)
+    let gather: f32 = smooth((t - DASH_END) / ((FREE_AT - DASH_END) - 0.1))
+    for i in 0..<9 {
+        let t0: f32 = t - (0.035 * (f32(i)))
+        let t1: f32 = t0 - 0.035
+        let a: Point = flight(t0)
+        let b: Point = flight(t1)
+        if t1 < 0 {
+            break
+        }
+        ink->seg(
+            cx + (a.x * ax),
+            cy + (a.y * ay),
+            cx + (b.x * ax),
+            cy + (b.y * ay),
+            line * (choose(ink.guide.dash > 0, 1.5, 1)),
+            (ink.guide.dash * s) * 0.5,
+            0,
+            CYAN,
+            ((0.55 + (0.3 * ink.guide.dash)) * (1 - ((f32(i)) / 9))) * ink.guide.a,
+        )
+    }
+    for i in 0..<11 {
+        let q: f32 = f32(i)
+        let ang: f32 = q * 2.39996
+        let rad: f32 = math::sqrt((q + 1) / 11)
+        let late: f32 = (t - 0.24) - (0.035 * q)
+        let b: Point = flight(late)
+        let loose: f32 = h * (0.17 - (0.08 * smooth(t / 1.1)))
+        var ex: f32 = (cx + (b.x * ax)) + (((c::cosf(ang) * loose) * rad) * 1.5)
+        var ey: f32 = (cy + (b.y * ay)) + ((c::sinf(ang) * loose) * rad)
+        let r: f32 = reach * (0.36 + (0.50 * rad))
+        ex += ((x + (c::cosf(ang) * r)) - ex) * gather
+        ey += ((y + (c::sinf(ang) * r)) - ey) * gather
+        let gone: f32 = (ink.guide.freed - 0.03) - (0.20 * rad)
+        if gone < 0 {
+            if ink.guide.freed >= 0 {
+                let f: Point = flight(FREE_AT)
+                ex = (cx + (f.x * ax)) + (c::cosf(ang) * r)
+                ey = (cy + (f.y * ay)) + (c::sinf(ang) * r)
+            }
+            var hx: f32 = x - ex
+            var hy: f32 = y - ey
+            let l: f32 = math::sqrt((hx * hx) + (hy * hy)) + 1e-4
+            let k: f32 = s * 0.62
+            hx *= k / l
+            hy *= k / l
+            let tip: [2]f32 = [ex + (hx * 1.3), ey + (hy * 1.3)]
+            let lx: f32 = ex - (hy * 0.75)
+            let ly: f32 = ey + (hx * 0.75)
+            let rx: f32 = ex + (hy * 0.75)
+            let ry: f32 = ey - (hx * 0.75)
+            let bx: f32 = ex - (hx * 0.8)
+            let by: f32 = ey - (hy * 0.8)
+            ink->seg(tip[0], tip[1], lx, ly, line * 0.9, s * 0.3, 0.3, MAG, ink.guide.a)
+            ink->seg(lx, ly, bx, by, line * 0.9, s * 0.3, 0.3, MAG, ink.guide.a)
+            ink->seg(bx, by, rx, ry, line * 0.9, s * 0.3, 0.3, MAG, ink.guide.a)
+            ink->seg(rx, ry, tip[0], tip[1], line * 0.9, s * 0.3, 0.3, MAG, ink.guide.a)
+        } else {
+            if gone < 0.32 {
+                let f: Point = flight(FREE_AT)
+                ex = (cx + (f.x * ax)) + (c::cosf(ang) * r)
+                ey = (cy + (f.y * ay)) + (c::sinf(ang) * r)
+                let e: f32 = ease_out(gone / 0.32)
+                let k: f32 = 1 - (gone / 0.32)
+                for j in 0..<6 {
+                    let v: f32 = ang + (((f32(j)) * TAU) / 6)
+                    let r0: f32 = s * (0.3 + (1.5 * e))
+                    let r1: f32 = r0 + ((s * 0.8) * k)
+                    ink->seg(
+                        ex + (c::cosf(v) * r0),
+                        ey + (c::sinf(v) * r0),
+                        ex + (c::cosf(v) * r1),
+                        ey + (c::sinf(v) * r1),
+                        line,
+                        s * 0.4,
+                        0,
+                        shade(j % 2 != 0, AMBER, WHITE),
+                        k,
+                    )
+                }
+            }
+        }
+    }
+    if ink.guide.held > 0 {
+        let colour: Tint = charge_colour(ink.guide.charge)
+        ink->arc(
+            x,
+            y,
+            reach * (0.25 + (0.75 * ink.guide.charge)),
+            0,
+            TAU,
+            line * (1 + (0.6 * ink.guide.charge)),
+            s * (0.3 + (0.5 * ink.guide.charge)),
+            colour,
+            0.55 + (0.45 * ink.guide.charge),
+        )
+    }
+    if (ink.guide.freed >= 0) && (ink.guide.freed < 0.5) {
+        let f: Point = flight(FREE_AT)
+        let e: f32 = ease_out(ink.guide.freed / 0.5)
+        let k: f32 = 1 - (ink.guide.freed / 0.5)
+        ink->arc(
+            cx + (f.x * ax),
+            cy + (f.y * ay),
+            reach * (0.5 + (0.75 * e)),
+            0,
+            TAU,
+            line * (0.6 + (2.2 * k)),
+            s * k,
+            AMBER,
+            k,
+        )
+        ink->arc(
+            cx + (f.x * ax),
+            cy + (f.y * ay),
+            reach * (0.2 + (0.75 * e)),
+            0,
+            TAU,
+            line,
+            (s * 0.5) * k,
+            WHITE,
+            k * 0.7,
+        )
+    }
+    let fx: f32 = ink.guide.dx * s
+    let fy: f32 = ink.guide.dy * s
+    let ship: [4][2]f32 = [[1.5, 0], [-1, 0.95], [-0.45, 0], [-1, -0.95]]
+    for i in 0..<4 {
+        let a: [2]f32 = ship[i]
+        let b: [2]f32 = ship[(i + 1) % 4]
+        ink->seg(
+            (x + (a[0] * fx)) - (a[1] * fy),
+            (y + (a[0] * fy)) + (a[1] * fx),
+            (x + (b[0] * fx)) - (b[1] * fy),
+            (y + (b[0] * fy)) + (b[1] * fx),
+            line * 1.25,
+            s * 0.5,
+            0.5,
+            CYAN.mix(WHITE, 0.5),
+            ink.guide.a,
+        )
+    }
+    if cursor {
+        let colour: Point = flight(t + 0.30)
+        let px: f32 = cx + (colour.x * ax)
+        let py: f32 = cy + (colour.y * ay)
+        let k: f32 = h * 0.0135
+        let pointer: [7][2]f32 = [
+            [0, 0],
+            [0, 11],
+            [2.7, 8.6],
+            [4.6, 12.6],
+            [6.4, 11.8],
+            [4.6, 7.9],
+            [8, 7.6],
+        ]
+        for i in 0..<7 {
+            ink->seg(
+                px + (pointer[i][0] * k),
+                py + (pointer[i][1] * k),
+                px + (pointer[(i + 1) % 7][0] * k),
+                py + (pointer[(i + 1) % 7][1] * k),
+                line,
+                0,
+                0.7,
+                WHITE,
+                ink.guide.a,
+            )
+        }
+    }
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->thumb(x: f32, y: f32, from_x: f32, from_y: f32, r: f32, press: f32, line: f32) {
+    var dx: f32 = from_x - x
+    var dy: f32 = from_y - y
+    let l: f32 = math::sqrt((dx * dx) + (dy * dy)) + 1e-4
+    dx /= l
+    dy /= l
+    let a: f32 = c::atan2f(dy, dx)
+    let lift: f32 = ((1 - press) * r) * 0.35
+    let tip_x: f32 = x + dx * lift
+    let tip_y: f32 = y + dy * lift
+    let bx: f32 = tip_x + ((dx * r) * 0.25)
+    let by: f32 = tip_y + ((dy * r) * 0.25)
+    let al: f32 = 0.55 + (0.40 * press)
+    let colour: Tint = DIM.mix(WHITE, 0.4 + (0.6 * press))
+    ink->arc(bx, by, r, a + (TAU * 0.25), a + (TAU * 0.75), line, 0, colour, al)
+    let k: i32 = 14
+    for i in 0..<k {
+        let t0: f32 = (f32(i)) / f32(k)
+        let t1: f32 = (f32(i + 1)) / f32(k)
+        let f: f32 = 1 - (t0 * t0)
+        let x0: f32 = bx + ((from_x - bx) * t0)
+        let y0: f32 = by + ((from_y - by) * t0)
+        let x1: f32 = bx + ((from_x - bx) * t1)
+        let y1: f32 = by + ((from_y - by) * t1)
+        ink->seg(x0, y0, x1, y1, r, 0, 0, BLACK.mix(DIM, 0.30 + (0.25 * press)), 0.55 * f)
+        ink->seg(
+            x0 - (dy * r),
+            y0 + (dx * r),
+            x1 - (dy * r),
+            y1 + (dx * r),
+            line,
+            0,
+            0,
+            colour,
+            al * f,
+        )
+        ink->seg(
+            x0 + (dy * r),
+            y0 - (dx * r),
+            x1 + (dy * r),
+            y1 - (dx * r),
+            line,
+            0,
+            0,
+            colour,
+            al * f,
+        )
+    }
+    ink->arc(bx, by, r * 0.55, a + (TAU * 0.36), a + (TAU * 0.64), line * 0.8, 0, colour, al * 0.6)
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->phone(cx: f32, top: f32, w: f32, h: f32, tall: bool, line: f32, size: f32) {
+    let ph: f32 = choose(tall, h, math::min(h, w * 0.30))
+    let pw: f32 = choose(tall, math::min(h * 0.50, w * 0.46), ph * 2.05)
+    let m: f32 = math::min(pw, ph)
+    let x: f32 = cx - (pw * 0.5)
+    let y: f32 = top + ((h - ph) * 0.5)
+    let r: f32 = m * 0.13
+    let tr: f32 = m * (choose(tall, 0.115, 0.125))
+    ink->fill(x, y, pw, ph, r, BLACK, 0.62)
+    ink->box(x, y, pw, ph, r, line * 1.3, WHITE, 0.85)
+    if tall {
+        ink->seg(
+            cx - (pw * 0.10),
+            y + (m * 0.055),
+            cx + (pw * 0.10),
+            y + (m * 0.055),
+            line * 1.3,
+            0,
+            0,
+            DIM,
+            0.8,
+        )
+    } else {
+        ink->seg(
+            x + (m * 0.055),
+            y + (ph * 0.40),
+            x + (m * 0.055),
+            y + (ph * 0.60),
+            line * 1.3,
+            0,
+            0,
+            DIM,
+            0.8,
+        )
+    }
+    if tall {
+        ink->scene(cx, y + (ph * 0.33), pw * 0.92, pw * 0.92, line, false)
+    } else {
+        ink->scene(cx, y + (ph * 0.47), pw * 0.46, ph * 0.86, line, false)
+    }
+    let jx: f32 = x + (choose(tall, pw * 0.25, ph * 0.32))
+    let jy: f32 = y + (ph * (choose(tall, 0.80, 0.63)))
+    let jr: f32 = m * 0.145
+    let kx: f32 = jx + ((ink.guide.dx * jr) * 0.8)
+    let ky: f32 = jy + ((ink.guide.dy * jr) * 0.8)
+    let hx: f32 = (x + pw) - (choose(tall, pw * 0.30, ph * 0.42))
+    let hy: f32 = y + (ph * (choose(tall, 0.69, 0.40)))
+    let bx: f32 = (x + pw) - (choose(tall, pw * 0.17, ph * 0.22))
+    let by: f32 = y + (ph * (choose(tall, 0.87, 0.76)))
+    let br: f32 = m * 0.095
+    ink->arc(jx, jy, jr, 0, TAU, line, 0, DIM, 0.8)
+    ink->seg(kx, ky, kx, ky, m * 0.055, m * 0.04, 0, CYAN, 0.9)
+    ink->thumb(kx, ky, x - (m * 0.12), (y + ph) + (m * 0.10), tr, 1, line)
+    let to: f32 = (
+        smooth(((ink.guide.t - DASH_AT) + 0.30) / 0.22)
+        * (1 - smooth((ink.guide.t - DASH_END) / 0.13))
+    )
+    let tx: f32 = hx + ((bx - hx) * to)
+    let ty: f32 = hy + ((by - hy) * to)
+    ink->arc(
+        bx,
+        by,
+        br,
+        0,
+        TAU,
+        line * (1 + ink.guide.dash),
+        (ink.guide.dash * m) * 0.05,
+        shade(ink.guide.dash > 0, WHITE, DIM),
+        0.8 + (0.2 * ink.guide.dash),
+    )
+    if ink.guide.dash > 0 {
+        ink->seg(bx, by, bx, by, br * 0.6, m * 0.03, 0, WHITE, 0.5)
+    }
+    if ink.guide.held > 0 {
+        let colour: Tint = charge_colour(ink.guide.charge)
+        ink->arc(
+            hx,
+            hy,
+            tr * (1.35 + (0.7 * ink.guide.charge)),
+            0,
+            TAU,
+            line * (1 + ink.guide.charge),
+            (m * 0.05) * ink.guide.charge,
+            colour,
+            0.95,
+        )
+    }
+    if (ink.guide.freed >= 0) && (ink.guide.freed < 0.4) {
+        let k: f32 = 1 - (ink.guide.freed / 0.4)
+        for i in 0..<10 {
+            let v: f32 = ((f32(i)) * TAU) / 10
+            let r0: f32 = tr * (2.1 + (1.0 * (1 - k)))
+            let r1: f32 = r0 + ((tr * 0.7) * k)
+            ink->seg(
+                hx + (c::cosf(v) * r0),
+                hy + (c::sinf(v) * r0),
+                hx + (c::cosf(v) * r1),
+                hy + (c::sinf(v) * r1),
+                line * 1.2,
+                m * 0.03,
+                0,
+                AMBER,
+                k,
+            )
+        }
+    }
+    ink->thumb(
+        tx,
+        ty,
+        (x + pw) + (m * 0.16),
+        (y + ph) + (m * 0.10),
+        tr,
+        math::max(ink.guide.held, ink.guide.dash),
+        line,
+    )
+    let gap: f32 = size * 1.6
+    ink->word(
+        "STEER",
+        x - gap,
+        jy - (choose(tall, jr * 0.6, 0)),
+        size,
+        1,
+        CYAN,
+        1 - (ink.guide.held * 0.6),
+    )
+    ink->word_hold((x + pw) + gap, hy, size, 0)
+    ink->word("DASH", (x + pw) + gap, by - (choose(tall, br, 0)), size, 0, WHITE, ink.guide.dash)
+}
+
+fn (ink: mut Ink)->key(
+    s: String,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    line: f32,
+    on: bool,
+    colour: Tint,
+) {
+    ink->fill(x, y, w, h, h * 0.2, shade(on, colour, BLACK), choose(on, 0.35, 0.5))
+    ink->box(
+        x,
+        y,
+        w,
+        h,
+        h * 0.2,
+        line * (choose(on, 1.5, 1)),
+        shade(on, colour, DIM),
+        choose(on, 1, 0.7),
+    )
+    ink->text(
+        s,
+        x + (w * 0.5),
+        (y + (h * 0.5)) - (h * 0.17),
+        h * 0.34,
+        0.5,
+        0.15,
+        0,
+        shade(on, WHITE, DIM),
+        1,
+    )
+}
+
+fn (ink: mut Ink)->screen(x: f32, y: f32, w: f32, h: f32, line: f32, cursor: bool) {
+    ink->fill(x, y, w, h, h * 0.09, BLACK, 0.55)
+    ink->box(x, y, w, h, h * 0.09, line, DIM, 0.55)
+    ink->scene(x + (w * 0.5), y + (h * 0.5), w * 0.94, h * 0.94, line * 1.1, cursor)
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->mouse(cx: f32, top: f32, w: f32, h: f32, line: f32, size: f32) {
+    let keys: bool = w > (h * 4.2)
+    let mh: f32 = h * 0.74
+    let mw: f32 = mh * 0.62
+    let sw: f32 = h * 1.72
+    let q: f32 = h * 0.20
+    let side: f32 = size * 6.6
+    let total: f32 = (((side + mw) + side) + sw) + (choose(keys, (h * 0.24) + (q * 4.6), 0))
+    let x: f32 = (cx - (total * 0.5)) + side
+    let y: f32 = top + (h * 0.04)
+    let r: f32 = mw * 0.46
+    var split: f32 = y + (mh * 0.40)
+    var mid: f32 = x + (mw * 0.5)
+    let colour: Point = flight(ink.guide.t + 0.30)
+    let ox: f32 = colour.x * mw * 0.07
+    let oy: f32 = colour.y * mw * 0.05
+    let mx: f32 = x + ox
+    let my: f32 = y + oy
+    split += oy
+    mid += ox
+    ink->fill(mx, my, mw, mh, r, BLACK, 0.62)
+    if ink.guide.held > 0 {
+        let b: Tint = charge_colour(ink.guide.charge)
+        ink->fill(
+            mx + (line * 3),
+            my + (line * 3),
+            (mw * 0.5) - (line * 6),
+            (mh * 0.40) - (line * 6),
+            mw * 0.20,
+            b,
+            0.45 + (0.4 * ink.guide.charge),
+        )
+    }
+    if ink.guide.dash > 0 {
+        ink->fill(
+            mid + (line * 3),
+            my + (line * 3),
+            (mw * 0.5) - (line * 6),
+            (mh * 0.40) - (line * 6),
+            mw * 0.20,
+            WHITE,
+            0.75,
+        )
+    }
+    ink->box(mx, my, mw, mh, r, line * 1.3, WHITE, 0.85)
+    ink->seg(mx, split, mx + mw, split, line, 0, 0, WHITE, 0.7)
+    ink->seg(mid, my, mid, split, line, 0, 0, WHITE, 0.7)
+    ink->seg(mid, my + (mh * 0.14), mid, my + (mh * 0.25), line * 2.6, 0, 0, DIM, 1)
+    if ink.guide.held > 0 {
+        ink->arc(
+            mx + (mw * 0.25),
+            my + (mh * 0.20),
+            mw * (0.26 + (0.28 * ink.guide.charge)),
+            TAU * 0.40,
+            TAU * 0.80,
+            line * (1 + ink.guide.charge),
+            (h * 0.03) * ink.guide.charge,
+            charge_colour(ink.guide.charge),
+            0.9,
+        )
+    }
+    if (ink.guide.freed >= 0) && (ink.guide.freed < 0.4) {
+        let k: f32 = 1 - (ink.guide.freed / 0.4)
+        for i in 0..<6 {
+            let v: f32 = TAU * (0.55 + (0.065 * (f32(i))))
+            let r0: f32 = mw * (0.52 + (0.22 * (1 - k)))
+            let r1: f32 = r0 + ((mw * 0.16) * k)
+            ink->seg(
+                (mx + (mw * 0.25)) + (c::cosf(v) * r0),
+                (my + (mh * 0.2)) + (c::sinf(v) * r0),
+                (mx + (mw * 0.25)) + (c::cosf(v) * r1),
+                (my + (mh * 0.2)) + (c::sinf(v) * r1),
+                line * 1.2,
+                h * 0.02,
+                0,
+                AMBER,
+                k,
+            )
+        }
+    }
+    ink->word_hold(x - (mw * 0.42), y + (mh * 0.20), size, 1)
+    ink->word("DASH", (x + mw) + (size * 1.6), y + (mh * 0.20), size, 0, WHITE, ink.guide.dash)
+    ink->word(
+        "STEER",
+        x + (mw * 0.5),
+        (y + mh) + (((h * 0.96) - mh) * 0.62),
+        size,
+        0.5,
+        CYAN,
+        1 - (ink.guide.held * 0.6),
+    )
+    let sx: f32 = (x + mw) + side
+    ink->screen(sx, top, sw, h, line, true)
+    if !keys {
+        return
+    }
+    let kx: f32 = (sx + sw) + (h * 0.24)
+    let g: f32 = q * 0.14
+    let ky: f32 = (top + (h * 0.5)) - (((q * 3) + (g * 2)) * 0.5)
+    let lim: f32 = 0.38
+    ink->key("W", kx + (q * 1.8), ky, q, q, line, ink.guide.dy < (-lim), CYAN)
+    ink->key("A", (kx + (q * 0.8)) - g, (ky + q) + g, q, q, line, ink.guide.dx < (-lim), CYAN)
+    ink->key("S", kx + (q * 1.8), (ky + q) + g, q, q, line, ink.guide.dy > lim, CYAN)
+    ink->key("D", (kx + (q * 2.8)) + g, (ky + q) + g, q, q, line, ink.guide.dx > lim, CYAN)
+    ink->key("SHIFT", kx, ky + ((q + g) * 2), q * 1.7, q, line, ink.guide.dash > 0, WHITE)
+    ink->key(
+        "SPACE",
+        (kx + (q * 1.7)) + g,
+        ky + ((q + g) * 2),
+        q * 2.76,
+        q,
+        line,
+        ink.guide.held > 0,
+        charge_colour(ink.guide.charge),
+    )
+}
+
+fn (ink: mut Ink)->pad(cx: f32, top: f32, h: f32, line: f32, size: f32) {
+    let ph: f32 = h * 0.72
+    let pw: f32 = ph * 1.55
+    let sw: f32 = h * 1.72
+    let side: f32 = size * 7
+    let total: f32 = ((side + pw) + side) + sw
+    let x: f32 = ((cx - (total * 0.5)) + side) + (pw * 0.5)
+    let y: f32 = top + (h * 0.20)
+    let outline: [9][2]f32 = [
+        [0, 0.06],
+        [0.20, 0.06],
+        [0.36, 0.02],
+        [0.46, 0.22],
+        [0.50, 0.66],
+        [0.45, 0.94],
+        [0.35, 0.90],
+        [0.22, 0.64],
+        [0, 0.62],
+    ]
+    ink->fill(x - (pw * 0.40), y + (ph * 0.06), pw * 0.80, ph * 0.54, ph * 0.12, BLACK, 0.6)
+    for m in [_]i32([-1, 1]) {
+        for i in 0..<8 {
+            let a: [2]f32 = outline[math::max(i, 1) - 1]
+            let b: [2]f32 = outline[i]
+            let colour: [2]f32 = outline[i + 1]
+            let d: [2]f32 = outline[math::min(i + 2, 8)]
+            var lx: f32 = 0
+            var ly: f32 = 0
+            for j in 0..=6 {
+                let t: f32 = (f32(j)) / 6
+                var v: [2]f32 = [2]f32.filled(0.0)
+                for k in 0..<2 {
+                    v[k] = (
+                        0.5
+                        * (
+                            (
+                                ((2 * b[k]) + ((colour[k] - a[k]) * t))
+                                + ((((((2 * a[k]) - (5 * b[k])) + (4 * colour[k])) - d[k]) * t) * t)
+                            )
+                            + (((((((3 * b[k]) - a[k]) - (3 * colour[k])) + d[k]) * t) * t) * t)
+                        )
+                    )
+                }
+                let px: f32 = x + (((f32(m)) * v[0]) * pw)
+                let py: f32 = y + (v[1] * ph)
+                if j != 0 {
+                    ink->seg(lx, ly, px, py, line * 1.3, 0, 0.3, WHITE, 0.85)
+                }
+                lx = px
+                ly = py
+            }
+        }
+    }
+    let jr: f32 = ph * 0.125
+    let jx: f32 = x - (pw * 0.27)
+    let jy: f32 = y + (ph * 0.28)
+    let bx: f32 = x + (pw * 0.27)
+    let by: f32 = y + (ph * 0.30)
+    let br: f32 = ph * 0.052
+    let d: f32 = ph * 0.12
+    let hot: Tint = charge_colour(ink.guide.charge)
+    ink->arc(jx, jy, jr, 0, TAU, line, 0, DIM, 0.9)
+    ink->seg(
+        jx + ((ink.guide.dx * jr) * 0.6),
+        jy + ((ink.guide.dy * jr) * 0.6),
+        jx + ((ink.guide.dx * jr) * 0.6),
+        jy + ((ink.guide.dy * jr) * 0.6),
+        jr * 0.58,
+        jr * 0.4,
+        0,
+        CYAN,
+        0.95,
+    )
+    for i in 0..<4 {
+        let ox: f32 = [_]f32([1.0, 0.0, -1.0, 0.0])[i]
+        let oy: f32 = [_]f32([0.0, 1.0, 0.0, -1.0])[i]
+        let on: bool = (i == 0) && (ink.guide.dash > 0)
+        if on {
+            ink->seg(bx + d, by, bx + d, by, br, br, 0, WHITE, 0.9)
+        }
+        ink->arc(
+            bx + (ox * d),
+            by + (oy * d),
+            br,
+            0,
+            TAU,
+            line,
+            0,
+            shade(i == 0, WHITE, DIM),
+            choose(i == 0, 0.95, 0.6),
+        )
+    }
+    for m in [_]i32([-1, 1]) {
+        let on: bool = (m > 0) && (ink.guide.held > 0)
+        let tx: f32 = x + (((f32(m)) * pw) * 0.30)
+        let ty: f32 = (y - (ph * 0.11)) + (choose(on, ph * 0.035, 0))
+        ink->seg(
+            tx - (pw * 0.055),
+            ty,
+            tx + (pw * 0.055),
+            ty,
+            ph * 0.045,
+            choose(on, ph * 0.1, 0),
+            0.3,
+            shade(on, hot, shade(m > 0, WHITE, DIM)),
+            choose(on, 1, 0.55),
+        )
+        if on {
+            ink->arc(
+                tx,
+                ty,
+                pw * (0.10 + (0.08 * ink.guide.charge)),
+                TAU * 0.55,
+                TAU * 0.95,
+                line * (1 + ink.guide.charge),
+                0,
+                hot,
+                0.9,
+            )
+        }
+    }
+    ink->word(
+        "STEER",
+        (x - (pw * 0.5)) - (size * 1.2),
+        jy,
+        size,
+        1,
+        CYAN,
+        1 - (ink.guide.held * 0.6),
+    )
+    ink->word_hold((x + (pw * 0.42)) + (size * 1.6), y - (ph * 0.10), size, 0)
+    ink->word("DASH", (x + (pw * 0.5)) + (size * 1.2), by, size, 0, WHITE, ink.guide.dash)
+    ink->screen((cx + (total * 0.5)) - sw, top, sw, h, line, false)
+}

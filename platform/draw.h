@@ -19,5 +19,5 @@ static inline float smooth(float t) { t = clamp01(t); return t*t*(3 - 2*t); }
 static inline Col mixc(Col a, Col b, float t) { return (Col){ a.r + (b.r - a.r)*t, a.g + (b.g - a.g)*t, a.b + (b.b - a.b)*t }; }
 
 // guide.c: how to play, as a moving picture for the device in hand. Fills the box, centred on cx.
-void guide_draw(int device, float cx, float top, float w, float h, bool tall, float time);
+int swarm_guide(int device, float cx, float top, float w, float h, bool tall, float time, void *out, size_t room);
 #endif

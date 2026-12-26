@@ -1,0 +1,250 @@
+// Stroke font and shapes. One segment is one capsule instance on the GPU.
+import c
+import std::math
+import std::ptr
+
+const CYAN: Tint = Tint{ r: 0.35, g: 0.92, b: 1.0 }
+const WHITE: Tint = Tint{ r: 0.93, g: 0.97, b: 1.0 }
+const DIM: Tint = Tint{ r: 0.50, g: 0.62, b: 0.78 }
+const AMBER: Tint = Tint{ r: 1.0, g: 0.68, b: 0.22 }
+const MAG: Tint = Tint{ r: 1.0, g: 0.18, b: 0.62 }
+const BLACK: Tint = Tint{ r: 0.0, g: 0.0, b: 0.0 }
+const RED: Tint = Tint{ r: 1.0, g: 0.20, b: 0.30 }
+const TAU: f32 = 6.2831853
+const GAP: f32 = 1.75
+
+fn choose(condition: bool, yes: f32, no: f32) f32 {
+    if condition {
+        return yes
+    }
+    return no
+}
+
+fn shade(condition: bool, yes: Tint, no: Tint) Tint {
+    if condition {
+        return yes
+    }
+    return no
+}
+
+fn clamp01(t: f32) f32 {
+    return math::min(1.0, math::max(0.0, t))
+}
+
+fn ease_out(t: f32) f32 {
+    let rest: f32 = 1.0 - clamp01(t)
+    return 1.0 - rest * rest * rest
+}
+
+fn smooth(time: f32) f32 {
+    let t: f32 = clamp01(time)
+    return t * t * (3.0 - 2.0 * t)
+}
+
+fn (a: Tint).mix(b: Tint, t: f32) Tint {
+    return Tint{ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t }
+}
+
+struct Ink {
+    strokes: List<c::HudSeg> = List<c::HudSeg>.new(),
+    guide: Guide = Guide{ .. },
+}
+
+fn (ink: mut Ink)->seg(
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    half: f32,
+    glow: f32,
+    shadow: f32,
+    colour: Tint,
+    alpha: f32,
+) {
+    if ink.strokes.len() >= c::HUD_MAX_SEGS || alpha <= 0.003 {
+        return
+    }
+    var stroke = c::HudSeg.zero()
+    stroke.x0 = x0
+    stroke.y0 = y0
+    stroke.x1 = x1
+    stroke.y1 = y1
+    stroke.half = half
+    stroke.glow = glow
+    stroke.shadow = shadow
+    stroke.r = colour.r
+    stroke.g = colour.g
+    stroke.b = colour.b
+    stroke.a = math::min(1.0, alpha)
+    ink.strokes->push(stroke)
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->arc(
+    cx: f32,
+    cy: f32,
+    r: f32,
+    a0: f32,
+    a1: f32,
+    half: f32,
+    glow: f32,
+    colour: Tint,
+    alpha: f32,
+) {
+    var px: f32 = cx + r * c::cosf(a0)
+    var py: f32 = cy + r * c::sinf(a0)
+    for i in 1..=36 {
+        let t: f32 = a0 + (a1 - a0) * f32(i) / 36.0
+        let x: f32 = cx + r * c::cosf(t)
+        let y: f32 = cy + r * c::sinf(t)
+        ink->seg(px, py, x, y, half, glow, 0.2, colour, alpha)
+        px = x
+        py = y
+    }
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->fill(x: f32, y: f32, w: f32, h: f32, radius: f32, colour: Tint, alpha: f32) {
+    let r: f32 = math::min(radius, math::min(w, h) * 0.5)
+    let count: i32 = math::max(i32(c::ceilf(h / r)), 2)
+    for i in 0..<count {
+        let v: f32 = y + r + (h - 2.0 * r) * f32(i) / f32(count - 1)
+        ink->seg(x + r, v, x + w - r, v, r, 0.0, 0.0, colour, alpha)
+    }
+}
+
+// Original 4 by 6 font. Pairs of digits are coordinates; a comma lifts the pen.
+fn glyph(letter: u8) String {
+    match letter {
+        '0' => return "10 30 41 45 36 16 05 01 10"
+        '1' => return "02 20 26"
+        '2' => return "01 10 30 41 42 06 46"
+        '3' => return "01 10 30 41 42 33 44 45 36 16 05,13 33"
+        '4' => return "36 30 04 44"
+        '5' => return "40 00 03 33 44 45 36 16 05"
+        '6' => return "41 30 10 01 05 16 36 45 44 33 03"
+        '7' => return "00 40 41 16"
+        '8' => return "13 02 01 10 30 41 42 33 13 04 05 16 36 45 44 33"
+        '9' => return "05 16 36 45 41 30 10 01 02 13 43"
+        'A' => return "06 01 10 30 41 46,04 44"
+        'B' => return "00 30 41 42 33 03,33 44 45 36 06 00"
+        'C' => return "41 30 10 01 05 16 36 45"
+        'D' => return "00 30 41 45 36 06 00"
+        'E' => return "40 00 06 46,03 33"
+        'F' => return "40 00 06,03 33"
+        'G' => return "41 30 10 01 05 16 36 45 43 23"
+        'H' => return "00 06,40 46,03 43"
+        'I' => return "00 06"
+        'J' => return "40 45 36 16 05"
+        'K' => return "00 06,40 03 46"
+        'L' => return "00 06 46"
+        'M' => return "06 00 23 40 46"
+        'N' => return "06 00 46 40"
+        'O' => return "10 30 41 45 36 16 05 01 10"
+        'P' => return "06 00 30 41 42 33 03"
+        'Q' => return "10 30 41 45 36 16 05 01 10,34 46"
+        'R' => return "06 00 30 41 42 33 03,23 46"
+        'S' => return "41 30 10 01 02 13 33 44 45 36 16 05"
+        'T' => return "00 40,20 26"
+        'U' => return "00 05 16 36 45 40"
+        'V' => return "00 26 40"
+        'W' => return "00 16 23 36 40"
+        'X' => return "00 46,40 06"
+        'Y' => return "00 23 40,23 26"
+        'Z' => return "00 40 06 46"
+        '.' => return "06 06"
+        ',' => return "16 07"
+        ':' => return "02 02,05 05"
+        '-' => return "03 33"
+        '+' => return "03 43,21 25"
+        '/' => return "06 40"
+        '!' => return "00 04,06 06"
+        '\'' => return "00 01"
+        '#' => return "11 15,31 35,02 42,04 44"
+        '%' => return "06 40,01 10 21 12 01,25 34 45 36 25"
+        '?' => return "01 10 30 41 42 23 24,26 26"
+        _ => return ""
+    }
+}
+
+fn advance(letter: u8) f32 {
+    match letter {
+        ' ', '-' => return 3.0
+        'I', '.', ':', '!', '\'' => return 0.0
+        ',' => return 1.0
+        '1' => return 2.0
+        _ => return 4.0
+    }
+}
+
+fn text_width(s: String, size: f32) f32 {
+    var width: f32 = 0.0
+    for i in 0..<s.len() {
+        width += advance(s[i])
+        if i + 1 < s.len() {
+            width += GAP
+        }
+    }
+    return width * size / 6.0
+}
+
+fn (ink: mut Ink)->text(
+    s: String,
+    left: f32,
+    y: f32,
+    size: f32,
+    ax: f32,
+    weight: f32,
+    glow: f32,
+    colour: Tint,
+    alpha: f32,
+) {
+    let u: f32 = size / 6.0
+    var x: f32 = left - text_width(s, size) * ax
+    let half: f32 = math::max(size * weight * 0.5, 0.65)
+    for letter in s.bytes() {
+        let points: String = glyph(letter)
+        var px: f32 = 0.0
+        var py: f32 = 0.0
+        var pen: bool = false
+        var i: usize = 0
+        for i < points.len() {
+            if points[i] == ',' || points[i] == ' ' {
+                if points[i] == ',' {
+                    pen = false
+                }
+                i += 1
+                continue
+            }
+            let qx: f32 = x + f32(points[i] - '0') * u
+            let qy: f32 = y + f32(points[i + 1] - '0') * u
+            if pen {
+                ink->seg(px, py, qx, qy, half, glow, 0.55, colour, alpha)
+            }
+            px = qx
+            py = qy
+            pen = true
+            i += 2
+        }
+        x += (advance(letter) + GAP) * u
+    }
+}
+
+export c fn swarm_guide(
+    device: i32,
+    cx: f32,
+    top: f32,
+    w: f32,
+    h: f32,
+    tall: bool,
+    time: f32,
+    out: AnyPtr,
+    room: usize,
+) i32 {
+    var ink = Ink{ .. }
+    ink->guide_draw(device, cx, top, w, h, tall, time)
+    let dst: Ptr<c::HudSeg> = ptr::cast(out)
+    let n: usize = math::min(room, ink.strokes.len())
+    ptr::copy(dst, ink.strokes[..<n])
+    return i32(n)
+}

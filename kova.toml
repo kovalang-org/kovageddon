@@ -3,4 +3,4 @@ version = "0.1.0"
 
 [c]
 libs = ["raylib"]
-sources = ["platform/main.c", "platform/guide.c", "platform/hud.c", "platform/render.c", "platform/audio.c"]
+sources = ["platform/main.c", "platform/hud.c", "platform/render.c", "platform/audio.c"]

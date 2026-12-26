@@ -12,10 +12,11 @@ pub fn play(io: std::Io) {
         a.off = OFF_SHAKE
     }
     a->save()
-    a->sound_set()
+    a.sound_set()
+    var mixer = Mixer.new()
     // Install raylib's gesture handlers before the first tap.
     if a.opts.at.len() == 0 && a.opts.bench == 0 {
-        a.audio->open()
+        a.audio->open(mut mixer)
     }
     js::setup()
     let fw: f64 = f64(a.opts.w * flag(a.opts.sized))
@@ -23,13 +24,14 @@ pub fn play(io: std::Io) {
     for {
         let frame: List<f32>!js::Error = js::nextFrame(fw, fh, a.web[17..<20], io)
         if frame.error != null {
+            a.audio->close()
             return
         }
         a.web[..] = frame[..<24]
         if a.hidden != (frame[23] > 0.0) {
             a.hidden = frame[23] > 0.0
             a.away = a.hidden
-            a->sound_set()
+            a.sound_set()
             a->pause_away()
             if a.hidden {
                 a.stats()
@@ -59,9 +61,6 @@ fn (a: mut App)->page_frame(w: i32, h: i32) {
     let dt: f32 = choose(stepped || a.opts.bench > 0, STEP, math::min(f32(ms) / 1000.0, 0.1))
     for _ in 0..<4 {
         a->update(dt, 1.0, 1.0)
-        if a.audio_started {
-            a.audio->pump()
-        }
         a->draw_frame(w, h, dt, false)
         if !stepped {
             break

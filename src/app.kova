@@ -1,3 +1,4 @@
+import c
 import std
 import std::random
 import std::math
@@ -7,7 +8,7 @@ struct App {
     game: Game,
     zen_seeds: Rng,
     show: Presentation,
-    audio: Mixer,
+    audio: Audio,
     hud: [HUD_FLOATS]f32,
     inst: List<f32>,
     draw: List<f32>,
@@ -93,7 +94,7 @@ fn App.new(opts: own Options, io: std::Io) App {
         game: Game.new(seed),
         zen_seeds: Rng.new(random::seed(io)),
         show: Presentation.new(u32.wrap(seed) +% 1),
-        audio: Mixer.new(),
+        audio: Audio{ stream: c::AudioStream.zero(), .. },
         hud: [HUD_FLOATS]f32.filled(0.0),
         inst: List<f32>.filled(MAX_INST * 10, 0.0),
         draw: List<f32>.filled((MAX_INST + 8000) * STRIDE, 0.0),

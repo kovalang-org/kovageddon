@@ -25,10 +25,8 @@ struct Controls {
 }
 
 #c(never_blocks)
-fn (a: mut App)->sound_set() {
-    a.audio.mute = a.muted || a.hidden
-    a.audio.music = (a.off & OFF_MUSIC) == 0
-    a.audio.sound = (a.off & OFF_SOUND) == 0
+fn (a: App).sound_set() {
+    c::audio_set((a.off & (OFF_MUSIC | OFF_SOUND)) | (flag(a.muted || a.hidden) << 2))
 }
 
 #c(never_blocks)
@@ -50,9 +48,9 @@ fn (a: mut App)->pause(on: bool) {
     }
     a.paused = on
     a.hidden = a.hidden && on
-    a->sound_set()
+    a.sound_set()
     if on {
-        a.audio->state(0, 0, 0, 0)
+        a.audio.state(0, 0, 0, 0)
     }
 }
 
@@ -90,7 +88,7 @@ fn (a: mut App)->leave() {
     a->pause(false)
     a.fire_lock = true
     a.dash_lock = true
-    a.audio->play(SND_TICK, 0.5, 0.7, 0, 0)
+    a.audio.play(SND_TICK, 0.5, 0.7, 0, 0)
 }
 
 fn (b: HudBox).contains(x: f32, y: f32) bool {
@@ -107,7 +105,7 @@ fn (a: App).selection() i32 {
 #c(never_blocks)
 fn (a: mut App)->select_item(i: i32) {
     if i != a.selection() {
-        a.audio->play(SND_TICK, 0.35, 1.2, 0, 0)
+        a.audio.play(SND_TICK, 0.35, 1.2, 0, 0)
     }
     if a.paused {
         a.pick = i
@@ -177,7 +175,7 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
     }
     if c::IsKeyPressed(c::KEY_M) {
         a.muted = !a.muted
-        a->sound_set()
+        a.sound_set()
     }
     input.stop = c::IsKeyPressed(c::KEY_P) || c::IsKeyPressed(c::KEY_ESCAPE)
     var pads: bool = false
@@ -389,7 +387,7 @@ fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
         a.away = a.focused && !focused
         if a.away != a.hidden {
             a.hidden = a.away
-            a->sound_set()
+            a.sound_set()
         }
     }
     a->pause_away()
@@ -406,7 +404,7 @@ fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
     )
     if input.any && a.hidden && !a.away {
         a.hidden = false
-        a->sound_set()
+        a.sound_set()
     }
     if !title && (input.stop || a.paused) {
         if !a.paused {
@@ -417,9 +415,9 @@ fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
             let bit: i32 = 1 << (a.pick - 2)
             a.off ^= bit
             a.off_new = true
-            a->sound_set()
+            a.sound_set()
             a->save()
-            a.audio->play(SND_TICK, 0.5, choose((a.off & bit) != 0, 0.8, 1.3), 0, 0)
+            a.audio.play(SND_TICK, 0.5, choose((a.off & bit) != 0, 0.8, 1.3), 0, 0)
         } else if input.go || input.stop {
             a->pause(false)
         }

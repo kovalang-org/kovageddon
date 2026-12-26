@@ -2,12 +2,20 @@
 // voices per kind: 500 deaths in one frame should make a dense crackle.
 import c
 import std::mem
+import std::ptr
 import std::math
 
 const LIMITS: [18]usize = [16, 2, 2, 2, 3, 1, 1, 2, 1, 1, 1, 3, 1, 2, 3, 2, 3, 5]
 const ECHO: usize = 15876
-// Web Audio consumes a whole 2048-frame block in one event. Leave a frame of slack.
-const BLOCK: usize = 2048 + 2048 * usize(c::PAGE)
+const BLOCK: usize = 1024
+const SCENE: i32 = -1
+const HUSH: i32 = -2
+
+struct Audio {
+    stream: c::AudioStream,
+    live: bool = false,
+    enabled: bool = false,
+}
 
 struct Voice {
     kind: i32 = -1,
@@ -23,9 +31,7 @@ struct Mixer {
     sounds: List<List<f32>>,
     voices: [48]Voice,
     echo: List<[2]f32>,
-    stream: c::AudioStream,
     buffer: List<f32>,
-    live: bool = false,
     age: u64 = 0,
     at: usize = 0,
     beat: f64 = 0.0,
@@ -59,61 +65,95 @@ fn Mixer.new() Mixer {
         sounds: bank(),
         voices: [48]Voice.filled(Voice{ .. }),
         echo: List<[2]f32>.filled(ECHO, [0.0, 0.0]),
-        stream: c::AudioStream.zero(),
         buffer: List<f32>.filled(BLOCK * 2, 0.0),
         ..
     }
 }
 
+#c(never_blocks)
+c fn render_audio(m: mut Mixer, out: Ptr<f32>, frames: u32) {
+    m->receive()
+    var done: usize = 0
+    for done < usize(frames) {
+        let n: usize = math::min(BLOCK, usize(frames) - done)
+        m->mix(n)
+        ptr::copy(ptr::add(out, done * 2), m.buffer[..<(n * 2)])
+        done += n
+    }
+}
+
 #c(thread_bound)
-fn (m: mut Mixer)->open() {
+fn (a: mut Audio)->open(m: mut Mixer) {
     c::InitAudioDevice()
     if !c::IsAudioDeviceReady() {
         return
     }
-    c::SetAudioStreamBufferSizeDefault(i32(BLOCK))
     let stream: c::AudioStream = c::LoadAudioStream(44100, 32, 2)
     if !c::IsAudioStreamValid(stream) {
         c::CloseAudioDevice()
         return
     }
-    c::PlayAudioStream(stream)
-    m.stream = stream
-    m.live = true
+    c::audio_bind(stream, ptr::of(mut m), render_audio)
+    a.stream = stream
+    a.live = true
 }
 
 #c(thread_bound)
-fn (m: mut Mixer)->pump() {
-    if !m.live {
-        return
+fn (a: mut Audio)->start() {
+    if a.live {
+        let stream: c::AudioStream = mem::replace(mut a.stream, c::AudioStream.zero())
+        c::PlayAudioStream(stream)
+        a.enabled = true
+        a.stream = stream
     }
-    let stream: c::AudioStream = mem::replace(mut m.stream, c::AudioStream.zero())
-    for _ in 0..<2 {
-        if !c::IsAudioStreamProcessed(stream) {
+}
+
+#c(thread_bound)
+fn (a: mut Audio)->close() {
+    if a.live {
+        let stream: c::AudioStream = mem::replace(mut a.stream, c::AudioStream.zero())
+        c::UnloadAudioStream(stream)
+        c::CloseAudioDevice()
+        a.live = false
+    }
+}
+
+#c(never_blocks)
+fn (a: Audio).play(kind: i32, gain: f32, rate: f32, pan: f32, delay: f32) {
+    if a.enabled {
+        c::audio_send(kind, gain, rate, pan, delay)
+    }
+}
+
+#c(never_blocks)
+fn (a: Audio).state(scene: i32, tension: f32, charge: f32, slow: f32) {
+    if a.enabled {
+        c::audio_send(SCENE, f32(scene), tension, charge, slow)
+    }
+}
+
+#c(never_blocks)
+fn (m: mut Mixer)->receive() {
+    let bits: i32 = c::audio_get()
+    m.mute = (bits & 4) != 0
+    m.music = (bits & OFF_MUSIC) == 0
+    m.sound = (bits & OFF_SOUND) == 0
+    var e = c::AudioEvent.zero()
+    for _ in 0..<256 {
+        if !c::audio_take(mut e) {
             break
         }
-        m->mix(BLOCK)
-        c::UpdateAudioStream(stream, m.buffer, i32(BLOCK))
+        if e.kind == SCENE {
+            m.scene = i32(e.gain)
+            m.tension = e.rate
+            m.charge = e.pan
+            m.slow = e.delay
+        } else if e.kind == HUSH {
+            m.hush = e.gain
+        } else {
+            m->play(e.kind, e.gain, e.rate, e.pan, e.delay)
+        }
     }
-    m.stream = stream
-}
-
-#c(thread_bound)
-fn (m: mut Mixer)->close() {
-    if !m.live {
-        return
-    }
-    let stream: c::AudioStream = mem::replace(mut m.stream, c::AudioStream.zero())
-    c::UnloadAudioStream(stream)
-    c::CloseAudioDevice()
-    m.live = false
-}
-
-fn (m: mut Mixer)->state(scene: i32, tension: f32, charge: f32, slow: f32) {
-    m.scene = scene
-    m.tension = tension
-    m.charge = charge
-    m.slow = slow
 }
 
 fn (m: mut Mixer)->play(kind: i32, gain: f32, rate: f32, pan: f32, delay: f32) {
@@ -157,7 +197,7 @@ fn (m: mut Mixer)->play(kind: i32, gain: f32, rate: f32, pan: f32, delay: f32) {
 }
 
 #c(never_blocks)
-fn (m: mut Mixer)->kills(count: i32, percent: f32, pan: f32) {
+fn (m: Audio).kills(count: i32, percent: f32, pan: f32) {
     let scale: [5]i32 = [0, 3, 5, 7, 10]
     var n: usize = 1
     if count >= 60 {
@@ -172,7 +212,7 @@ fn (m: mut Mixer)->kills(count: i32, percent: f32, pan: f32) {
         let semi: f32 = f32(scale[usize(step % 5)] + 12 * (step / 5)) - 14.0
         let delay: f32 = f32(i) / 60.0 / f32(n) + f32(c::rand() % 5) * 0.001
         let position: f32 = pan + (f32(c::rand() % 100) - 50.0) / 90.0
-        m->play(
+        m.play(
             SND_POP,
             (0.30 + 0.10 * c::log2f(1.0 + f32(count))) / math::sqrt(f32(n)),
             c::powf(2, semi / 12.0),

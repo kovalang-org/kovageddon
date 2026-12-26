@@ -18,7 +18,7 @@ fn (a: mut App)->instances() {
 }
 
 #c(never_blocks)
-fn (a: mut App)->hear(n: usize) {
+fn (a: App).hear(n: usize) {
     let events: []f32 = a.events[..<n]
     var kills: i32 = 0
     var kx: f32 = 0.0
@@ -30,31 +30,31 @@ fn (a: mut App)->hear(n: usize) {
                 kills += 1
                 kx += pan
             }
-            2 => a.audio->play(SND_BOOM, 0.95, 1.12 - 0.2 * s, 0, 0)
-            3 => a.audio->play(SND_HURT, 0.6, 1, pan, 0)
-            4 => a.audio->play(SND_DASH, 0.5, 1, pan, 0)
-            5 => a.audio->play(SND_PICKUP, 0.5, 1, pan, 0)
+            2 => a.audio.play(SND_BOOM, 0.95, 1.12 - 0.2 * s, 0, 0)
+            3 => a.audio.play(SND_HURT, 0.6, 1, pan, 0)
+            4 => a.audio.play(SND_DASH, 0.5, 1, pan, 0)
+            5 => a.audio.play(SND_PICKUP, 0.5, 1, pan, 0)
             6 => {
-                a.audio->play(SND_MILESTONE, 0.35, c::powf(2, c::floorf(s * 12.0) / 12.0), 0, 0)
-                a.audio->play(SND_BOOM, 0.30 + 0.25 * s, 1.5, pan, 0)
+                a.audio.play(SND_MILESTONE, 0.35, c::powf(2, c::floorf(s * 12.0) / 12.0), 0, 0)
+                a.audio.play(SND_BOOM, 0.30 + 0.25 * s, 1.5, pan, 0)
             }
             10 => {
                 if u32(a.hud[HUD_PHASE]) == PHASE_FAILED {
-                    a.audio->play(SND_FAIL, 0.7, 1, 0, 0.1)
+                    a.audio.play(SND_FAIL, 0.7, 1, 0, 0.1)
                 } else {
-                    a.audio->play(SND_CLEAR, 0.7, 1, 0, 0.1)
+                    a.audio.play(SND_CLEAR, 0.7, 1, 0, 0.1)
                 }
             }
             9 => {
                 if a.intro <= 0.0 {
-                    a.audio->play(SND_START, 0.5, 1, 0, 0)
+                    a.audio.play(SND_START, 0.5, 1, 0, 0)
                 }
             }
             _ => {}
         }
     }
     if kills > 0 {
-        a.audio->kills(kills, a.hud[HUD_PERCENT], kx / f32(kills))
+        a.audio.kills(kills, a.hud[HUD_PERCENT], kx / f32(kills))
     }
 }
 
@@ -86,7 +86,7 @@ fn (a: mut App)->advance(dt: f32, input: Controls) usize {
                 a.held = n
                 a.breath = BREATH
                 a.drain = 1.0
-                a.audio.hush = BREATH + 0.01
+                c::audio_send(HUSH, BREATH + 0.01, 0, 0, 0)
                 return 0
             }
         }
@@ -144,9 +144,7 @@ fn (a: mut App)->update(dt: f32, px: f32, py: f32) {
     let input: Controls = a->controls(px, py, dt)
     if input.any && !a.opts.offline() && !a.audio_started {
         a.audio_started = true
-        if !PAGE {
-            a.audio->open()
-        }
+        a.audio->start()
     }
     a.start_t = math::max(0.0, a.start_t - dt)
     if a.paused {
@@ -187,7 +185,7 @@ fn (a: mut App)->update(dt: f32, px: f32, py: f32) {
     a.show.world->step(i32(a.hud[HUD_PALETTE]), dt)
     let arena: f32 = a.arena()
     if n > 0 {
-        a->hear(n)
+        a.hear(n)
     }
     if a.breath <= 0.0 {
         a.drain *= c::expf(-dt * 7.0)
@@ -228,7 +226,7 @@ fn (a: mut App)->update(dt: f32, px: f32, py: f32) {
     } else if phase == PHASE_HERD {
         scene = 1
     }
-    a.audio->state(
+    a.audio.state(
         scene,
         choose(phase == PHASE_HERD, tension, 0.0),
         a.hud[HUD_CHARGE],

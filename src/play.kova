@@ -37,15 +37,17 @@ pub fn desktop(args: []String, io: std::Io) {
     opts.open_window()
     var a: App = App.new(own opts, io)
     a->save()
-    a->sound_set()
+    a.sound_set()
     if a.opts.bench > 0 {
         a->bench()
     } else if a.opts.offline() {
         a->record()
     } else {
+        var mixer = Mixer.new()
+        a.audio->open(mut mixer)
         a->loop()
+        a.audio->close()
     }
-    a.audio->close()
     c::CloseWindow()
 }
 
@@ -63,7 +65,6 @@ fn (a: mut App)->loop() {
         }
         let dt: f32 = math::min(f32(ms) / 1000.0, 0.1)
         a->update(dt, f32(w) / f32(c::GetScreenWidth()), f32(h) / f32(c::GetScreenHeight()))
-        a.audio->pump()
         if w > 0 && h > 0 {
             a->draw_frame(w, h, dt, false)
         }

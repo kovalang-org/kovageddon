@@ -101,6 +101,8 @@ fn (a: mut App)->record() {
         ]
         c::fwrite(header, 4, 11, wav)
     }
+    var mixer = Mixer.new()
+    a.audio.enabled = true
     var peak: f32 = 0.0
     var next: usize = 0
     var profile = Profile{ .. }
@@ -113,10 +115,11 @@ fn (a: mut App)->record() {
         }
         if wav != null {
             var pcm: [1470]i16 = [1470]i16.filled(0)
-            a.audio->mix(735)
+            mixer->receive()
+            mixer->mix(735)
             for k in 0..<1470 {
-                peak = math::max(peak, math::abs(a.audio.buffer[k]))
-                pcm[k] = i16(a.audio.buffer[k] * 32767.0)
+                peak = math::max(peak, math::abs(mixer.buffer[k]))
+                pcm[k] = i16(mixer.buffer[k] * 32767.0)
             }
             c::fwrite(pcm, 4, 735, wav)
         }

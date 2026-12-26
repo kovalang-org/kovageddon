@@ -149,7 +149,7 @@ fn (a: mut App)->lettering(w: i32, h: i32, dt: f32) {
     a.show.ink.accent = a.show.world.accent()
     a.show.ink->hud_build(hi, a.hud, a.times, fps)
     if a.show.ink.counter.now {
-        a.audio->play(SND_TARGET, 0.75, 1, 0, 0)
+        a.audio.play(SND_TARGET, 0.75, 1, 0, 0)
         a.show.blasts.output.punch = math::max(a.show.blasts.output.punch, 0.45)
     }
 }

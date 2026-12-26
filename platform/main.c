@@ -615,7 +615,16 @@ static void web_frame(void) {
 // The eight stages are the same for everybody, always, so that scores can be compared. Zen is the mode that changes.
 #define CHALLENGE 142           // the bot clears all eight on it
 
-int main(int argc, char **argv) {
+static int argc = 1;
+static char *argv[128] = { "swarm" };
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
+void game_arg(const char *arg) { if (argc < 127) argv[argc++] = strdup(arg); }
+int game_run(void) {
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ for (const arg of Module.gameArgs || []) _game_arg(stringToUTF8OnStack(arg)); });
+#endif
     A.seed = CHALLENGE;
     A.w = 1280; A.h = 720; A.phase = -1; args(argc, argv);
 #ifndef __EMSCRIPTEN__

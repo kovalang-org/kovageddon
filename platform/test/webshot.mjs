@@ -6,7 +6,7 @@ const type = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'applica
 const server = createServer((q, r) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': type[path.extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f)); }).listen(0);
 const dir = mkdtempSync(path.join(tmpdir(), 'swarm-chrome.'));
 const gpu = rest.includes('--gpu') ? ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run', '--mute-audio', `--window-size=${W},${H}`, ...gpu, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--password-store=basic', '--no-first-run', '--mute-audio', `--window-size=${W},${H}`, ...gpu, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wait = ms => new Promise(r => setTimeout(r, ms)); let code = 0;
 try {
   const ws = await new Promise((ok, no) => { let s = ''; chrome.stderr.on('data', d => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('chrome did not start: ' + s)), 15000); });

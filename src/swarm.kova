@@ -148,7 +148,7 @@ pub struct Game {
     events: List<Event>,
 }
 
-pub export fn swarm_new(seed: u64) Game {
+pub export c fn swarm_new(seed: u64) Game {
     var g = Game{
         seed: seed,
         demo: true,
@@ -198,16 +198,16 @@ pub export fn swarm_new(seed: u64) Game {
     return g
 }
 
-pub export fn swarm_free(g: own ?Game) {}
+pub export c fn swarm_free(g: own ?Game) {}
 
 // Goes straight to a stage, 1 to 8, as START would from the one before.
-pub export fn swarm_start_stage(g: mut Game, stage: u32) {
+pub export c fn swarm_start_stage(g: mut Game, stage: u32) {
     g->begin(math::clamp(stage, 1, STAGES), false)
     g->announce(true)
 }
 
 // Back to the title and its demonstration, from anywhere.
-pub export fn swarm_title(g: mut Game) {
+pub export c fn swarm_title(g: mut Game) {
     g->begin(DEMO_FIRST, true)
 }
 
@@ -328,7 +328,7 @@ fn finite(v: f32) f32 {
     return 0.0
 }
 
-pub export fn swarm_frame(
+pub export c fn swarm_frame(
     g: mut Game,
     dt: f32,
     move_x: f32,
@@ -369,7 +369,7 @@ fn put(out: Ptr<f32>, at: u64, row: []f32) {
     ptr::copy(ptr::add(out, usize(at)), row)
 }
 
-pub export fn swarm_events(g: mut Game, out: ?Ptr<f32>, out_len: u64) u64 {
+pub export c fn swarm_events(g: mut Game, out: ?Ptr<f32>, out_len: u64) u64 {
     if out == null {
         return 0
     }

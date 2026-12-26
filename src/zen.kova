@@ -68,7 +68,7 @@ fn shuffle(seed: u64, salt: u64, block: u32, kinds: u32) [8]u32 {
     return order
 }
 
-pub export fn swarm_start_zen(g: mut Game, seed: u64, round: u32) {
+pub export c fn swarm_start_zen(g: mut Game, seed: u64, round: u32) {
     g.zen_seed = seed
     g.zen_kills = 0
     g.zen_best = 0

@@ -1,0 +1,8 @@
+import c
+
+#c(thread_bound)
+pub fn play() {
+    if c::game_run() != 0 {
+        panic("could not start Kovageddon")
+    }
+}

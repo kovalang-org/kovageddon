@@ -1,0 +1,15 @@
+import c
+import std::ptr
+import swarm
+
+#c(never_blocks)
+fn main(args: []String) {
+    for arg in args[1..] {
+        let text: ?ptr::CString = ptr::CString.from(arg.clone())
+        if text == null {
+            panic("invalid argument")
+        }
+        c::game_arg(text)
+    }
+    swarm::play()
+}

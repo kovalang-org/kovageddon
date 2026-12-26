@@ -1,2 +1,6 @@
 name    = "swarm"
 version = "0.1.0"
+
+[c]
+libs = ["raylib"]
+sources = ["platform/main.c", "platform/world.c", "platform/picture.c", "platform/fx.c", "platform/guide.c", "platform/hud.c", "platform/render.c", "platform/audio.c"]

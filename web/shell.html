@@ -51,7 +51,7 @@ var args = []; new URLSearchParams(location.search).forEach(function (v, k) {
 });
 function fail(text) { $('load').classList.remove('done'); $('bar').style.display = 'none'; $('msg').textContent = text; }
 var Module = {
-  canvas: $('canvas'), arguments: args,
+  canvas: $('canvas'), gameArgs: args,
   setStatus: function (s) { var m = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(s || ''); if (m) document.querySelector('#bar i').style.width = 100 * m[1] / m[2] + '%'; },
   printErr: function (s) { console.error(s); if (/no usable OpenGL/.test(s)) fail('Kovageddon needs WebGL 2, which this browser or graphics driver does not offer.'); },
   onAbort: function () { fail('Kovageddon stopped working. Reload the page to try again.'); }

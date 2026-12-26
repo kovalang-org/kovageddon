@@ -53,7 +53,7 @@ fn (g: Game).behind() f32 {
     return (1.0 - math::min(f32(g.owed) / f32(g.cost), 1.0)) * STEP
 }
 
-pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
+pub export c fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
     if out == null {
         return 0
     }
@@ -131,7 +131,7 @@ pub export fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
     return s.n
 }
 
-pub export fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
+pub export c fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
     if out == null {
         return 0
     }

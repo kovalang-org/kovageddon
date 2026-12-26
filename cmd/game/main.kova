@@ -1,0 +1,5 @@
+import swarm
+
+fn main() {
+    swarm::play()
+}

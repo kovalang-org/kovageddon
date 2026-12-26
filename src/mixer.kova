@@ -67,7 +67,6 @@ fn Mixer.new() Mixer {
 
 #c(thread_bound)
 fn (m: mut Mixer)->open() {
-    m.voices = [48]Voice.filled(Voice{ .. })
     c::InitAudioDevice()
     if !c::IsAudioDeviceReady() {
         return

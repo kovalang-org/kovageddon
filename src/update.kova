@@ -142,9 +142,11 @@ fn (a: mut App)->update(dt: f32, px: f32, py: f32) {
         }
     }
     let input: Controls = a->controls(px, py, dt)
-    if input.any && !a.opts.offline() && !a.audio_ok {
-        a.audio_ok = true
-        a.audio->open()
+    if input.any && !a.opts.offline() && !a.audio_started {
+        a.audio_started = true
+        if !PAGE {
+            a.audio->open()
+        }
     }
     a.start_t = math::max(0.0, a.start_t - dt)
     if a.paused {

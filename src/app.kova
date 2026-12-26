@@ -31,7 +31,7 @@ struct App {
     muted: bool = false,
     fire_lock: bool = false,
     dash_lock: bool = false,
-    audio_ok: bool = false,
+    audio_started: bool = false,
     start_t: f32 = 0.0,
     device: i32 = 0,
     mouse: bool = false,

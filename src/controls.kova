@@ -427,7 +427,8 @@ fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
     }
     if menu && input.go && a.phase_t > choose(title, 0.15, 0.45) {
         if title && a.choice != 0 {
-            a->zen_begin(any_seed(), 1)
+            let seed: u64 = a->next_seed()
+            a->zen_begin(seed, 1)
         } else {
             a.start_t = 0.12
         }

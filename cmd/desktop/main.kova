@@ -1,5 +1,6 @@
+import std
 import swarm
 
-fn main(args: []String) {
-    swarm::desktop(args[1..])
+fn main(args: []String, io: std::Io) {
+    swarm::desktop(args[1..], io)
 }

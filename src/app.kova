@@ -1,9 +1,11 @@
-import c
+import std
+import std::random
 import std::math
 
 struct App {
     opts: Options,
     game: Game,
+    zen_seeds: Rng,
     show: Presentation,
     audio: Mixer,
     hud: [HUD_FLOATS]f32,
@@ -84,11 +86,12 @@ struct App {
     rate: Rate = Rate{ .. },
 }
 
-fn App.new(opts: own Options) App {
+fn App.new(opts: own Options, io: std::Io) App {
     let seed: u64 = opts.seed
     var a = App{
         opts: own opts,
         game: Game.new(seed),
+        zen_seeds: Rng.new(random::seed(io)),
         show: Presentation.new(u32.wrap(seed) +% 1),
         audio: Mixer.new(),
         hud: [HUD_FLOATS]f32.filled(0.0),
@@ -107,7 +110,7 @@ fn App.new(opts: own Options) App {
     } else if a.opts.zen != 0 {
         var initial: u64 = seed
         if !a.opts.seeded && !a.opts.offline() && a.opts.at.len() == 0 {
-            initial = any_seed()
+            initial = a->next_seed()
         }
         let round: u32 = a.opts.zen
         a->zen_begin(initial, round)
@@ -148,7 +151,7 @@ fn (a: mut App)->zen_count() {
     }
 }
 
-#c(never_blocks)
-fn any_seed() u64 {
-    return (u64(c::GetRandomValue(0, 2147483647)) << 32) | u64(c::GetRandomValue(0, 2147483647))
+fn (a: mut App)->next_seed() u64 {
+    let high: u64 = u64(a.zen_seeds->next())
+    return (high << 32) | u64(a.zen_seeds->next())
 }

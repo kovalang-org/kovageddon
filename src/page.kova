@@ -7,7 +7,7 @@ pub fn play(io: std::Io) {
     let args: List<String> = js::options()
     let opts: Options = Options.parse(args) ?? Options{ .. }
     opts.open_window()
-    var a: App = App.new(own opts)
+    var a: App = App.new(own opts, io)
     if js::reduced() {
         a.off = OFF_SHAKE
     }

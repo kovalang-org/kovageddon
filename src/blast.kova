@@ -1,0 +1,748 @@
+// Presentation particles use their own clock and random stream. None feed back
+// into the simulation, so density can change with the rendering budget.
+import c
+import std::math
+
+const MAX_SHARDS: usize = 3000
+const MAX_EMBERS: usize = 3500
+const MAX_FLAMES: usize = 900
+const MAX_FRONTS: usize = 4
+
+struct BlastStyle {
+    fire: f32 = 1.0,
+    duration: f32 = 1.0,
+    shards: f32 = 1.0,
+    speed: f32 = 1.0,
+    embers: f32 = 1.0,
+    lifetime: f32 = 1.0,
+    rise: f32 = 0.0,
+    gravity: f32 = 1.0,
+    dent: f32 = 1.0,
+    shock: f32 = 1.0,
+    rings: bool = false,
+}
+
+const BLASTS: [4]BlastStyle = [
+    BlastStyle{ .. },
+    BlastStyle{ fire: 0.4, duration: 0.8, shards: 3.2, speed: 1.45, embers: 0.7, .. },
+    BlastStyle{
+        fire: 0.85,
+        duration: 1.9,
+        shards: 0.25,
+        speed: 0.8,
+        embers: 1.5,
+        lifetime: 2.2,
+        rise: 7.0,
+        gravity: -0.28,
+        dent: 0.8,
+        shock: 0.8,
+        ..
+    },
+    BlastStyle{
+        fire: 0.45,
+        duration: 0.8,
+        shards: 0.15,
+        embers: 0.4,
+        lifetime: 0.8,
+        dent: 2.2,
+        shock: 1.7,
+        rings: true,
+        ..
+    },
+]
+
+struct Debris {
+    x: f32,
+    y: f32,
+    z: f32,
+    vx: f32,
+    vy: f32,
+    vz: f32,
+    angle: f32,
+    spin: f32,
+    tilt: f32,
+    tumble: f32,
+    size: f32,
+    age: f32 = 0.0,
+    span: f32,
+    colour: [3]f32,
+    gravity: f32,
+}
+
+struct Flame {
+    x: f32,
+    y: f32,
+    z: f32,
+    seed: f32,
+    size: f32,
+    age: f32 = 0.0,
+    span: f32,
+    delay: f32,
+    colour: [3]f32,
+    strength: f32,
+    rise: f32,
+}
+
+struct Front {
+    x: f32,
+    y: f32,
+    radius: f32 = 1.0,
+    speed: f32,
+    age: f32 = 0.0,
+    span: f32,
+    strength: f32,
+    colour: [3]f32,
+}
+
+struct Motion {
+    x: f32,
+    y: f32,
+    angle: f32,
+    kind: u32,
+    lean: f32 = 0.0,
+    speed: f32 = 0.0,
+}
+
+struct Scatter {
+    state: u32,
+}
+
+fn (r: mut Scatter)->unit() f32 {
+    r.state ^= r.state << 13
+    r.state ^= r.state >> 17
+    r.state ^= r.state << 5
+    return f32(r.state >> 8) / 16777216.0
+}
+
+fn (r: mut Scatter)->range(lo: f32, hi: f32) f32 {
+    return lo + (hi - lo) * r->unit()
+}
+
+struct Blasts {
+    random: Scatter,
+    style: BlastStyle = BlastStyle{ .. },
+    gap: f32 = 0.0,
+    shards: List<Debris> = List<Debris>.new(),
+    embers: List<Debris> = List<Debris>.new(),
+    flames: List<Flame> = List<Flame>.new(),
+    fronts: List<Front> = List<Front>.new(),
+    previous: List<Motion> = List<Motion>.new(),
+    grid: List<[4]f32>,
+    output: c::FxOut,
+}
+
+fn Blasts.new(seed: u32) Blasts {
+    return Blasts{
+        random: Scatter{ state: (seed *% 2654435761) | 1 },
+        grid: List<[4]f32>.filled(64 * 64, [4]f32.filled(0.0)),
+        output: c::FxOut.zero(),
+        ..
+    }
+}
+
+// Events have no colour. Sample the nearby sparks, rings and glowing enemies.
+fn colour_cell(x: f32, y: f32, arena: f32) ?usize {
+    let i: i32 = i32((x / arena * 0.5 + 0.5) * 64.0)
+    let j: i32 = i32((y / arena * 0.5 + 0.5) * 64.0)
+    if i < 0 || j < 0 || i >= 64 || j >= 64 {
+        return null
+    }
+    return usize(j * 64 + i)
+}
+
+fn (b: mut Blasts)->sample(rows: []f32, arena: f32) {
+    for cell in mut b.grid {
+        cell.* = [4]f32.filled(0.0)
+    }
+    for i in 0..<(rows.len() / 10) {
+        let row: []f32 = rows[(i * 10)..][..<10]
+        var weight: f32 = row[9]
+        match u32(row[5]) {
+            4 => {}
+            5 => {
+                if row[4] >= 6.0 {
+                    continue
+                }
+                weight *= 4.0
+            }
+            KIND_CHASER, KIND_DARTER, KIND_BRUTE, KIND_SHIELDED => {
+                if weight <= 1.2 {
+                    weight = 0.0
+                }
+                weight += 0.01
+            }
+            _ => continue
+        }
+        let index: ?usize = colour_cell(row[0], row[1], arena)
+        if index != null {
+            let cell: mut [4]f32 = mut b.grid[index]
+            for j in 0..<3 {
+                cell[j] += row[6 + j] * weight
+            }
+            cell[3] += weight
+        }
+    }
+}
+
+fn (b: Blasts).colour(x: f32, y: f32, arena: f32) [3]f32 {
+    let index: ?usize = colour_cell(x, y, arena)
+    if index != null {
+        let cell: [4]f32 = b.grid[index]
+        if cell[3] > 0.0 {
+            return [cell[0] / cell[3], cell[1] / cell[3], cell[2] / cell[3]]
+        }
+    }
+    return [1.0, 0.45, 0.15]
+}
+
+fn (b: mut Blasts)->ignite(
+    x: f32,
+    y: f32,
+    z: f32,
+    size: f32,
+    span: f32,
+    delay: f32,
+    colour: [3]f32,
+    strength: f32,
+) {
+    if b.flames.len() >= MAX_FLAMES {
+        return
+    }
+    let rise: f32 = b.style.rise * (0.6 + 0.05 * f32(b.flames.len() % 16))
+    b.flames->push(
+        Flame{
+            x: x,
+            y: y,
+            z: z,
+            seed: b.random->unit(),
+            size: size,
+            span: span * b.style.duration,
+            delay: delay,
+            colour: colour,
+            strength: strength,
+            rise: rise,
+            ..
+        },
+    )
+}
+
+#c(never_blocks)
+fn (r: mut Scatter)->scatter(
+    bits: mut List<Debris>,
+    limit: usize,
+    count: usize,
+    x: f32,
+    y: f32,
+    speed: f32,
+    size: f32,
+    span: f32,
+    gravity: f32,
+    colour: [3]f32,
+) {
+    for _ in 0..<math::min(count, limit - bits.len()) {
+        let a: f32 = r->range(0.0, 6.2832)
+        let s: f32 = speed * r->range(0.35, 1.0)
+        let up: f32 = speed * r->range(0.35, 0.95)
+        bits->push(
+            Debris{
+                x: x + r->range(-0.3, 0.3),
+                y: y + r->range(-0.3, 0.3),
+                z: r->range(0.4, 1.0),
+                vx: s * c::cosf(a),
+                vy: s * c::sinf(a),
+                vz: up,
+                angle: a,
+                spin: r->range(-14.0, 14.0),
+                tilt: r->range(0.0, 6.0),
+                tumble: r->range(-14.0, 14.0),
+                size: size * r->range(0.6, 1.4),
+                span: span * r->range(0.6, 1.2),
+                colour: colour,
+                gravity: gravity,
+                ..
+            },
+        )
+    }
+}
+
+fn (b: mut Blasts)->dent(x: f32, y: f32, radius: f32, strength: f32) {
+    let s: f32 = strength * b.style.dent
+    let n: usize = usize(b.output.hits)
+    for i in 0..<n {
+        let at: usize = i * 4
+        let dx: f32 = b.output.hit[at] - x
+        let dy: f32 = b.output.hit[at + 1] - y
+        if dx * dx + dy * dy < 20.0 {
+            b.output.hit[at + 3] = math::min(b.output.hit[at + 3] + s * 0.35, 0.22 * b.style.dent)
+            return
+        }
+    }
+    if n < c::FX_HITS {
+        b.output.hit[n * 4] = x
+        b.output.hit[n * 4 + 1] = y
+        b.output.hit[n * 4 + 2] = radius
+        b.output.hit[n * 4 + 3] = s
+        b.output.hits += 1
+    }
+}
+
+fn (b: mut Blasts)->front(x: f32, y: f32, speed: f32, span: f32, strength: f32, colour: [3]f32) {
+    let f = Front{
+        x: x,
+        y: y,
+        speed: speed,
+        span: span,
+        strength: strength * b.style.shock,
+        colour: colour,
+        ..
+    }
+    if b.fronts.len() < MAX_FRONTS {
+        b.fronts->push(f)
+    } else {
+        b.fronts[0] = f
+    }
+}
+
+// Draw the random numbers in a fixed order, including the delay before the
+// offset, so a seed reproduces the desktop blast on the page too.
+fn (b: mut Blasts)->satellite(x: f32, y: f32, size: f32, colour: [3]f32, high: bool) {
+    let delay: f32
+    let span: f32
+    let scale: f32
+    let distance: f32
+    let height: f32
+    let strength: f32
+    if high {
+        delay = b.random->range(0.06, 0.15)
+        span = b.random->range(0.25, 0.4)
+        scale = b.random->range(0.25, 0.45)
+        distance = 0.7
+        height = 0.5
+        strength = 0.8
+    } else {
+        delay = b.random->range(0.03, 0.09)
+        span = b.random->range(0.28, 0.45)
+        scale = b.random->range(0.35, 0.6)
+        distance = 0.6
+        height = 0.3
+        strength = 0.9
+    }
+    let dy: f32 = b.random->range(-1.0, 1.0) * size * distance
+    let dx: f32 = b.random->range(-1.0, 1.0) * size * distance
+    b->ignite(x + dx, y + dy, height, size * scale, span, delay, colour, strength)
+}
+
+fn (b: mut Blasts)->burst(
+    x: f32,
+    y: f32,
+    s: f32,
+    colour: [3]f32,
+    room: f32,
+    share: f32,
+    grow: f32,
+) {
+    let style: BlastStyle = b.style
+    if b.random->unit() < share * 1.4 * style.fire && room > 0.05 {
+        let size: f32 = (1.55 + 1.6 * s * s) * b.random->range(0.8, 1.25) * grow
+        let span: f32 = b.random->range(0.34, 0.55)
+        b->ignite(x, y, 0.0, size, span, 0.0, colour, 1.0)
+        if b.random->unit() < 0.75 * room {
+            b->satellite(x, y, size, colour, false)
+        }
+        if b.random->unit() < 0.5 * room {
+            b->satellite(x, y, size, colour, true)
+        }
+    }
+    let q: f32 = share * (1.0 - 0.6 * f32(b.shards.len()) / f32(MAX_SHARDS)) * 4.5 * style.shards
+    let shards: usize = usize(q + b.random->unit())
+    b.random->scatter(
+        mut b.shards,
+        MAX_SHARDS,
+        shards,
+        x,
+        y,
+        (11.0 + 8.0 * s) * style.speed,
+        0.19 + 0.12 * s,
+        style.speed,
+        34.0,
+        colour,
+    )
+    let embers: usize = usize(share * 4.0 * style.embers + b.random->unit())
+    b.random->scatter(
+        mut b.embers,
+        MAX_EMBERS,
+        embers,
+        x,
+        y,
+        13.0 + 8.0 * s,
+        0.13,
+        0.9 * style.lifetime,
+        13.0 * style.gravity,
+        colour,
+    )
+    if b.random->unit() < share * 1.2 {
+        b->dent(x, y, 2.6, 0.045 + 0.07 * s)
+    }
+    if style.rings && b.gap <= 0.0 && b.fronts.len() < MAX_FRONTS {
+        b->front(x, y, 30.0 + 10.0 * s, 0.6, 0.22 + 0.2 * s, colour)
+        b.gap = 0.16
+    }
+}
+
+#c(never_blocks)
+fn (b: mut Blasts)->detonate(x: f32, y: f32, s: f32, detail: f32) {
+    let cyan: [3]f32 = [0.45, 0.9, 1.0]
+    let amber: [3]f32 = [1.0, 0.62, 0.22]
+    let white: [3]f32 = [1.0, 0.9, 0.7]
+    let q: f32 = 0.35 + 0.65 * s
+    b->ignite(x, y, 0.5, 6.5 * q + 1.5, 0.75, 0.0, amber, 1.15)
+    b->ignite(x, y, 0.8, 3.6 * q + 1.0, 0.5, 0.0, white, 1.2)
+    for j in 0..<9 {
+        let angle: f32 = f32(j) * 0.698 + b.random->range(-0.3, 0.3)
+        let d: f32 = 5.2 * q * b.random->range(0.6, 1.1)
+        let delay: f32 = b.random->range(0.02, 0.14)
+        let span: f32 = b.random->range(0.4, 0.7)
+        let size: f32 = b.random->range(1.6, 3.0) * q + 0.4
+        var colour: [3]f32 = amber
+        if j % 3 == 0 {
+            colour = cyan
+        }
+        b->ignite(
+            x + d * c::cosf(angle),
+            y + d * c::sinf(angle),
+            0.3,
+            size,
+            span,
+            delay,
+            colour,
+            1.0,
+        )
+    }
+    b.random->scatter(
+        mut b.embers,
+        MAX_EMBERS,
+        usize(130.0 * detail * q) + 20,
+        x,
+        y,
+        34.0 * q,
+        0.2,
+        1.4,
+        13.0,
+        amber,
+    )
+    b.random->scatter(
+        mut b.embers,
+        MAX_EMBERS,
+        usize(50.0 * detail),
+        x,
+        y,
+        24.0 * q,
+        0.16,
+        1.1,
+        13.0,
+        cyan,
+    )
+    b.output.hurt = 0.0
+    b->dent(x, y, 5.5, 0.55 * q)
+    b->front(x, y, 46.0, 0.95, 0.55 + 0.6 * s, white)
+    b.output.punch = 0.5 + 0.5 * s
+    b.output.burst = b.output.punch
+}
+
+fn (b: mut Blasts)->events(events: []f32, rows: []f32, arena: f32, detail: f32) {
+    let count: usize = events.len() / 4
+    var kills: i32 = 0
+    for i in 0..<count {
+        if events[i * 4] == EV_KILL {
+            kills += 1
+        }
+    }
+    b.output.kills = kills
+    if kills > 0 {
+        b->sample(rows, arena)
+    }
+    // A crowded frame gets fewer, larger blasts.
+    let room: f32 = 1.0 - f32(b.flames.len()) / f32(MAX_FLAMES)
+    let share: f32 = 14.0 / f32(math::max(kills, 14)) * (0.35 + 0.65 * detail)
+    let grow: f32 = 1.0 + 0.35 * math::min(f32(kills) / 60.0, 1.6)
+    for i in 0..<count {
+        let e: []f32 = events[(i * 4)..][..<4]
+        let x: f32 = e[1]
+        let y: f32 = e[2]
+        let s: f32 = e[3]
+        if e[0] == EV_KILL {
+            let colour: [3]f32 = b.colour(x, y, arena)
+            b->burst(x, y, s, colour, room, share, grow)
+        } else if e[0] == EV_DETONATE {
+            b->detonate(x, y, s, detail)
+        } else if e[0] == EV_CHAIN {
+            let colour: [3]f32 = b.colour(x, y, arena)
+            b->front(x, y, 38.0, 0.7, 0.25 + 0.5 * s, colour)
+            b.output.punch = math::max(b.output.punch, 0.2 + 0.3 * s)
+        } else if e[0] == EV_HURT {
+            b.output.hurt = 1.0
+            b->dent(x, y, 3.0, 0.2)
+        } else if e[0] == EV_DASH {
+            b->dent(x, y, 2.0, 0.12)
+        } else if e[0] == 5.0 {
+            b.random->scatter(
+                mut b.embers,
+                MAX_EMBERS,
+                24,
+                x,
+                y,
+                12.0,
+                0.13,
+                0.7,
+                13.0,
+                [0.5, 1.0, 0.7],
+            )
+            b->dent(x, y, 2.5, 0.1)
+        }
+    }
+}
+
+#c(never_blocks)
+fn step_debris(bits: mut List<Debris>, dt: f32, drag: f32) {
+    let k: f32 = c::expf(-drag * dt)
+    var i: usize = 0
+    for i < bits.len() {
+        let p: mut Debris = mut bits[i]
+        p.age += dt
+        if p.age >= p.span {
+            let last: usize = bits.len() - 1
+            bits->swap(i, last)
+            bits->pop()
+            continue
+        }
+        p.vx *= k
+        p.vy *= k
+        p.vz -= p.gravity * dt
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.z += p.vz * dt
+        p.angle += p.spin * dt
+        p.tilt += p.tumble * dt
+        if p.z < 0.08 && p.vz < 0.0 {
+            p.z = 0.08
+            p.vz *= -0.42
+            p.vx *= 0.6
+            p.vy *= 0.6
+            p.spin *= 0.5
+            p.tumble *= 0.5
+        }
+        i += 1
+    }
+}
+
+#c(never_blocks)
+fn (b: mut Blasts)->step(dt: f32, real: f32) {
+    step_debris(mut b.shards, dt, 0.9)
+    step_debris(mut b.embers, dt, 2.4)
+    b.gap -= dt
+    var i: usize = 0
+    for i < b.flames.len() {
+        let f: mut Flame = mut b.flames[i]
+        if f.delay > 0.0 {
+            f.delay -= dt
+        } else {
+            f.age += dt / f.span
+            f.z += f.rise * dt
+        }
+        if f.age >= 1.0 {
+            let last: usize = b.flames.len() - 1
+            b.flames->swap(i, last)
+            b.flames->pop()
+        } else {
+            i += 1
+        }
+    }
+    i = 0
+    for i < b.fronts.len() {
+        let f: mut Front = mut b.fronts[i]
+        f.age += dt
+        let t: f32 = f.age / f.span
+        if t >= 1.0 {
+            let last: usize = b.fronts.len() - 1
+            b.fronts->swap(i, last)
+            b.fronts->pop()
+            continue
+        }
+        f.radius = 1.0 + f.speed * f.span * (1.0 - (1.0 - t) * (1.0 - t)) * 0.62
+        b.output.shock[4 * i] = f.x
+        b.output.shock[4 * i + 1] = f.y
+        b.output.shock[4 * i + 2] = f.radius
+        b.output.shock[4 * i + 3] = f.strength * (1.0 - t) * (1.0 - t)
+        i += 1
+    }
+    b.output.shocks = i32(i)
+    b.output.punch *= c::expf(-real * 6.0)
+    b.output.burst *= c::expf(-real * 4.5)
+    b.output.hurt *= c::expf(-real * 3.2)
+}
+
+// Rows usually stay in the same order, enough to estimate turns and speed.
+#c(never_blocks)
+fn (b: mut Blasts)->track(rows: []f32, dt: f32, out: mut []f32) usize {
+    let count: usize = math::min(rows.len() / 10, out.len() / STRIDE)
+    let k: f32 = 1.0 - c::expf(-dt * 9.0)
+    if count < b.previous.len() {
+        b.previous->keep_first(count)
+    }
+    for i in 0..<count {
+        let row: []f32 = rows[(i * 10)..][..<10]
+        let kind: u32 = u32(row[5])
+        var motion = Motion{ x: row[0], y: row[1], angle: row[3], kind: kind, .. }
+        if i == b.previous.len() {
+            b.previous->push(motion)
+        } else {
+            let prev: Motion = b.previous[i]
+            let dx: f32 = row[0] - prev.x
+            let dy: f32 = row[1] - prev.y
+            let d2: f32 = dx * dx + dy * dy
+            if prev.kind == kind && d2 < 2.5 && (kind <= KIND_BRUTE || kind == KIND_SHIELDED) {
+                motion.lean = prev.lean
+                motion.speed = prev.speed
+                if dt > 0.0001 {
+                    let da: f32 = c::remainderf(row[3] - prev.angle, 6.28318)
+                    let lean: f32 = math::max(-0.9, math::min(0.9, da / dt * 0.16))
+                    motion.lean += (lean - prev.lean) * k
+                    motion.speed += (math::min(math::sqrt(d2) / dt, 60.0) - prev.speed) * k
+                }
+            }
+            b.previous[i] = motion
+        }
+        let at: usize = i * STRIDE
+        out[at..<(at + 10)] = row
+        out[at + 10] = motion.lean
+        out[at + 11] = motion.speed
+    }
+    return count
+}
+
+#c(never_blocks)
+fn (b: Blasts).append_particles(out: mut []f32, start: usize) usize {
+    var n: usize = start
+    let limit: usize = out.len() / STRIDE
+    for p in b.shards {
+        if n == limit {
+            return n
+        }
+        let t: f32 = p.age / p.span
+        var size: f32 = p.size
+        if t > 0.7 {
+            size *= (1.0 - t) / 0.3
+        }
+        let rgb: [3]f32 = p.colour
+        out[(n * STRIDE)..<((n + 1) * STRIDE)] = [
+            p.x,
+            p.y,
+            p.z,
+            p.angle,
+            size,
+            9.0,
+            rgb[0],
+            rgb[1],
+            rgb[2],
+            1.9 * (1.0 - t) * (1.0 - t),
+            p.tilt,
+            0.0,
+        ]
+        n += 1
+    }
+    for p in b.embers {
+        if n == limit {
+            return n
+        }
+        let rgb: [3]f32 = p.colour
+        let heat: f32 = 1.0 - p.age / p.span
+        out[(n * STRIDE)..<((n + 1) * STRIDE)] = [
+            p.x,
+            p.y,
+            p.z,
+            c::atan2f(p.vy, p.vx),
+            p.size,
+            4.0,
+            rgb[0],
+            rgb[1],
+            rgb[2],
+            1.7 * heat,
+            0.0,
+            0.0,
+        ]
+        n += 1
+    }
+    for p in b.flames {
+        if n == limit {
+            return n
+        }
+        if p.delay > 0.0 {
+            continue
+        }
+        let rgb: [3]f32 = p.colour
+        out[(n * STRIDE)..<((n + 1) * STRIDE)] = [
+            p.x,
+            p.y,
+            p.z,
+            p.seed,
+            p.size,
+            f32(FIRE),
+            rgb[0],
+            rgb[1],
+            rgb[2],
+            p.age,
+            p.strength,
+            0.0,
+        ]
+        n += 1
+    }
+    if b.style.rings {
+        for p in b.fronts {
+            if n == limit {
+                return n
+            }
+            let rgb: [3]f32 = p.colour
+            let glow: f32 = math::min(p.strength * 1.6, 1.5) * (1.0 - p.age / p.span)
+            out[(n * STRIDE)..<((n + 1) * STRIDE)] = [
+                p.x,
+                p.y,
+                0.0,
+                0.0,
+                p.radius,
+                5.0,
+                rgb[0],
+                rgb[1],
+                rgb[2],
+                glow,
+                0.0,
+                0.0,
+            ]
+            n += 1
+        }
+    }
+    return n
+}
+
+#c(never_blocks)
+export c fn swarm_effects(
+    p: mut Presentation,
+    events: []f32,
+    rows: []f32,
+    arena: f32,
+    style: u32,
+    detail: f32,
+    dt: f32,
+    real: f32,
+    out: mut []f32,
+) i32 {
+    let b: mut Blasts = mut p.blasts
+    b.output = c::effects_now()
+    b.style = BLASTS[usize(style)]
+    if events.len() > 0 {
+        b->events(events, rows, arena, detail)
+    }
+    b->step(dt, real)
+    c::effects_show(b.output)
+    let n: usize = b->track(rows, dt, mut out)
+    return i32(b.append_particles(mut out, n))
+}

@@ -5,3 +5,4 @@ int game_run(void);
 
 static inline FxOut effects_now(void) { return fx; }
 static inline void effects_show(FxOut value) { fx = value; }
+#include <math.h>

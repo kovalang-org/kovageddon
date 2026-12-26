@@ -77,12 +77,13 @@ fn (w: mut World)->step(palette: i32, dt: f32) {
 }
 
 struct Presentation {
+    blasts: Blasts,
     picture: Picture,
     world: World = World{ .. },
 }
 
-export c fn swarm_presentation() Presentation {
-    return Presentation{ picture: Picture.new(), .. }
+export c fn swarm_presentation(seed: u32) Presentation {
+    return Presentation{ blasts: Blasts.new(seed), picture: Picture.new(), .. }
 }
 
 export c fn swarm_close(p: own Presentation) {}

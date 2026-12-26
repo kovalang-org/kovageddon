@@ -21,6 +21,8 @@
 #endif
 
 World world;
+FxOut fx;
+float fx_detail = 1;
 static Presentation *presentation;
 
 #define MAX_INST 40000
@@ -370,7 +372,7 @@ static void update(float dt, float px, float py) {
         const bool starts = (in.btn & SWARM_BTN_START) || A.phase < 0 || A.fresh; A.fresh = false;   // exactly one step: a slow frame must not eat into the new stage, and the intro needs enemies that have begun to grow
         double t0 = now_ms(); swarm_frame(A.game, starts ? 1/60.0f : dt, in.mx, in.my, in.ax, in.ay, in.btn); A.game_ms += (now_ms() - t0 - A.game_ms)*.05;
         A.inst_n = (int)(swarm_instances(A.game, A.inst, MAX_INST*SWARM_INSTANCE_FLOATS)/SWARM_INSTANCE_FLOATS);
-        swarm_hud(A.game, A.hud, SWARM_HUD_FLOATS); zen_count(); fx_style((int)A.hud[SWARM_HUD_STYLE]);
+        swarm_hud(A.game, A.hud, SWARM_HUD_FLOATS); zen_count();
         for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == SWARM_KIND_PLAYER) { A.ship_x = A.inst[i*10]; A.ship_y = A.inst[i*10 + 1]; break; }
         n = (int)(swarm_events(A.game, A.ev, MAX_EV*SWARM_EVENT_FLOATS)/SWARM_EVENT_FLOATS);
         for (int i = 0; i < n; i++) if ((int)A.ev[i*4] == SWARM_EV_DETONATE && A.hud[SWARM_HUD_PHASE] != SWARM_PHASE_HERD) {
@@ -385,10 +387,9 @@ static void update(float dt, float px, float py) {
     if (A.bench) { A.inst_n = A.bench; bench_fill(A.inst, A.bench, A.time); }
     swarm_world(presentation, (int)h[SWARM_HUD_PALETTE], dt, (float *)&world, sizeof world/sizeof(float));
     float arena = h[SWARM_HUD_ARENA_R] > 1 ? h[SWARM_HUD_ARENA_R] : 80;
-    if (n) { fx_events(ev, n, A.inst, A.inst_n, arena); hear(ev, n, h[SWARM_HUD_CAM_X]); }
-    fx_step(gdt, dt);
+    if (n) hear(ev, n, h[SWARM_HUD_CAM_X]);
     if (A.hold <= 0) A.drain *= expf(-dt*7);
-    A.draw_n = fx_gather(A.inst, A.inst_n, gdt, A.draw, MAX_INST + 8000);
+    A.draw_n = swarm_effects(presentation, ev, n*4, A.inst, A.inst_n*SWARM_INSTANCE_FLOATS, arena, (uint32_t)h[SWARM_HUD_STYLE], fx_detail, gdt, dt, A.draw, (MAX_INST + 8000)*INST);
 
     int phase = (int)h[SWARM_HUD_PHASE]; A.phase_t += dt;
     if (phase != A.phase) {
@@ -641,12 +642,12 @@ int game_run(void) {
 #endif
     InitWindow(A.offline ? 64 : A.w, A.offline ? 64 : A.h, "Kovageddon"); SetExitKey(KEY_NULL);
     if (!IsWindowReady() || !render_init()) { fprintf(stderr, "swarm: no usable OpenGL 3.3 / WebGL2 context\n"); return 1; }
-    audio_init(); fx_reset((uint32_t)A.seed + 1); A.times = &INTRO_STAGE;
+    audio_init(); A.times = &INTRO_STAGE;
 #ifdef __EMSCRIPTEN__
     if (EM_ASM_INT({ return matchMedia('(prefers-reduced-motion: reduce)').matches; })) A.off = OFF_SHAKE;   // until the player says otherwise
 #endif
     save(); sound_set();   // nothing to add yet: this loads
-    presentation = swarm_presentation();
+    presentation = swarm_presentation((uint32_t)A.seed + 1);
     A.game = swarm_new(A.seed); if (!A.game) return 1;
     if (A.stage) swarm_start_stage(A.game, (uint32_t)A.stage); else if (A.zen) zen_begin(A.seeded || A.offline || A.at_n ? A.seed : any_seed(), A.zen);
     swarm_hud(A.game, A.hud, SWARM_HUD_FLOATS);

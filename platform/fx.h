@@ -14,12 +14,8 @@ typedef struct {
     float punch, hurt, drain, burst;        // envelopes, 0..1
     int kills;                              // in the last frame
 } FxOut;
-void fx_reset(uint32_t seed);
-void fx_style(int style);       // SWARM_HUD_STYLE: what the next blasts are made of
-void fx_events(const float *ev, int n, const float *inst, int count, float arena);
-void fx_step(float dt, float real_dt);
-// Copies the game's instances and appends shards and fire. Returns the number written.
-int fx_gather(const float *inst, int count, float dt, float *out, int max);
+#include "world.h"
+int swarm_effects(Presentation *p, const float *ev, size_t ev_len, const float *rows, size_t len, float arena, uint32_t style, float detail, float dt, float real, float *out, size_t cap);
 extern FxOut fx;
 extern float fx_detail;         // 0..1, scales how many particles are thrown
 #endif

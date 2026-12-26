@@ -75,9 +75,9 @@ fn Guide.at(time: f32) Guide {
 
 fn charge_colour(q: f32) Tint {
     if q < 0.5 {
-        return CYAN.mix(WHITE, q * 2.0)
+        return CYAN.blend(WHITE, q * 2.0)
     }
-    return WHITE.mix(AMBER, q * 2.0 - 1.0)
+    return WHITE.blend(AMBER, q * 2.0 - 1.0)
 }
 
 #c(never_blocks)
@@ -145,7 +145,7 @@ fn (ink: mut Ink)->word(s: String, x: f32, y: f32, size: f32, ax: f32, on: Tint,
         ax,
         0.15,
         (size * 0.35) * lit,
-        DIM.mix(on, lit),
+        DIM.blend(on, lit),
         0.75 + (0.25 * lit),
     )
 }
@@ -298,7 +298,7 @@ fn (ink: mut Ink)->scene(cx: f32, cy: f32, w: f32, h: f32, line: f32, cursor: bo
             line * 1.25,
             s * 0.5,
             0.5,
-            CYAN.mix(WHITE, 0.5),
+            CYAN.blend(WHITE, 0.5),
             ink.guide.a,
         )
     }
@@ -346,7 +346,7 @@ fn (ink: mut Ink)->thumb(x: f32, y: f32, from_x: f32, from_y: f32, r: f32, press
     let bx: f32 = tip_x + ((dx * r) * 0.25)
     let by: f32 = tip_y + ((dy * r) * 0.25)
     let al: f32 = 0.55 + (0.40 * press)
-    let colour: Tint = DIM.mix(WHITE, 0.4 + (0.6 * press))
+    let colour: Tint = DIM.blend(WHITE, 0.4 + (0.6 * press))
     ink->arc(bx, by, r, a + (TAU * 0.25), a + (TAU * 0.75), line, 0, colour, al)
     let k: i32 = 14
     for i in 0..<k {
@@ -357,7 +357,7 @@ fn (ink: mut Ink)->thumb(x: f32, y: f32, from_x: f32, from_y: f32, r: f32, press
         let y0: f32 = by + ((from_y - by) * t0)
         let x1: f32 = bx + ((from_x - bx) * t1)
         let y1: f32 = by + ((from_y - by) * t1)
-        ink->seg(x0, y0, x1, y1, r, 0, 0, BLACK.mix(DIM, 0.30 + (0.25 * press)), 0.55 * f)
+        ink->seg(x0, y0, x1, y1, r, 0, 0, BLACK.blend(DIM, 0.30 + (0.25 * press)), 0.55 * f)
         ink->seg(
             x0 - (dy * r),
             y0 + (dx * r),

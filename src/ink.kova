@@ -42,10 +42,6 @@ fn smooth(time: f32) f32 {
     return t * t * (3.0 - 2.0 * t)
 }
 
-fn (a: Tint).mix(b: Tint, t: f32) Tint {
-    return Tint{ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t }
-}
-
 struct Ink {
     counter: Counter = Counter{ .. },
     accent: Tint = CYAN,

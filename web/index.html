@@ -61,7 +61,7 @@ if (!window.WebAssembly) {
 } else {
   const stopped = () => fail(load.classList.contains('done')
     ? 'Kovageddon stopped working. Reload the page to try again.'
-    : 'Kovageddon could not start. Please try a newer browser with WebAssembly and WebGL 2.');
+    : 'Kovageddon could not start. Please try a browser with WebAssembly SIMD and WebGL 2.');
   window.addEventListener('error', stopped);
   window.addEventListener('unhandledrejection', stopped);
   document.getElementById('canvas').addEventListener('webglcontextcreationerror', () => {

@@ -9,7 +9,7 @@
 
 ## Follow a frame
 
-Start in [`src/update.kova`](src/update.kova). Both the desktop loop (`play.kova`) and the browser (`page.kova`) call `App.update`, then `App.draw_frame`.
+Start in [`src/update.kova`](src/update.kova). Both the desktop loop (`play.kova`) and the browser (`page.kova`) call `App.update`, then `App.draw_frame`. In the browser, `page.h` registers a frame callback with Emscripten. The page can pause and save synchronously even when animation frames stop.
 
 - `controls.kova` turns keys, gamepads and pointers into `Controls`. `Game.frame` in `swarm.kova` advances the simulation in fixed steps.
 - `view.kova` exposes the simulation as `Metrics` and `Sprite`s. Sound and blast effects consume the same batch of `Event`s. `blast.kova` packs sprites and particles for the GPU.
@@ -64,7 +64,11 @@ kova build --release --target=browser-wasm --out-dir=build/browser cmd/game
 python3 -m http.server -d build/browser/game
 ```
 
-Open <http://localhost:8000/> in a recent browser with WebGL 2 and WebAssembly JSPI. For the same replay, open <http://localhost:8000/?seed=42&stage=1&auto&size=360x240&at=12>. Run `python3 tools/site.py` after building to stage the entire game and its social preview in `build/site/`.
+Open <http://localhost:8000/>. The game needs WebGL 2, [WebAssembly SIMD](https://emscripten.org/docs/porting/simd.html) and JavaScript modules with top-level `await`. It does **not** need WebAssembly JSPI.
+
+SIMD support starts in Chrome 91, Firefox 89 on x86 and Safari/iOS 16.4. The oldest builds tested successfully were Chromium 91 on Linux, Firefox 96 on Apple silicon and Playwright WebKit 16.4 on macOS. The graphics driver must support WebGL 2 too.
+
+For the same replay, open <http://localhost:8000/?seed=42&stage=1&auto&size=360x240&at=12>. Run `python3 tools/site.py` after building to stage the entire game and its social preview in `build/site/`.
 
 ## License
 

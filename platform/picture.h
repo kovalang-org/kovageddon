@@ -4,7 +4,8 @@
 #include "render.h"
 #define PICTURE_W 1200          // the shape of X's and Facebook's cards
 #define PICTURE_H 630
-// Once a frame, before the frame's own render_set_view(). hud is SWARM_HUD_*. Returns the finished picture's rows once for each result, top to bottom; free with free().
-unsigned char *picture_step(const float *hud, double zen_total, const float *inst, int count, const View *v, float dt);
-extern int picture_keeps;       // how often this blast's best was beaten
+// Once per frame. The platform takes ownership of the finished RGBA buffer.
+#include "world.h"
+void swarm_picture(Presentation *p, const float *hud, size_t hud_len, double zen_total, const float *inst, size_t len, const void *v, float dt);
+void picture_ready(unsigned char *pixels, int keeps);
 #endif

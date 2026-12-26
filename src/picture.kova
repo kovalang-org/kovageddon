@@ -1,0 +1,205 @@
+// Keep just the winning frame's instances while the chain is running. Render it
+// once with its own camera, spreading the work over the quiet result frames.
+import c
+import std
+import std::math
+import std::ptr
+
+const STRIDE: usize = 12
+const FIRE: i32 = 10
+
+enum Capture implements std::Equality {
+    Watch,
+    Open,
+    Drawn,
+    Read,
+    Done,
+}
+
+struct Picture {
+    state: Capture = Capture.Watch,
+    phase: u32 = PHASE_TITLE,
+    elapsed: f32 = 0.0,
+    keeps: i32 = 0,
+    score: f32 = 0.0,
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    radius: f32 = 0.0,
+    rows: List<f32> = List<f32>.new(),
+    view: c::View,
+    effects: c::FxOut,
+    lettering: List<c::HudSeg>,
+}
+
+fn Picture.new() Picture {
+    return Picture{
+        view: c::View.zero(),
+        effects: c::FxOut.zero(),
+        lettering: List<c::HudSeg>.filled(c::HUD_MAX_SEGS, c::HudSeg.zero()),
+        ..
+    }
+}
+
+fn brightness(row: []f32) f32 {
+    return row[4] * row[4] * row[10] * (1.0 - row[9])
+}
+
+// Prefer lots of fire, with much of the swarm still around it.
+#c(never_blocks)
+fn (p: mut Picture)->watch(rows: []f32, view: c::View, fallback: bool) {
+    let count: usize = rows.len() / STRIDE
+    var weight: f32 = 0.0
+    var x: f32 = 0.0
+    var y: f32 = 0.0
+    for i in 0..<count {
+        let row: []f32 = rows[(i * STRIDE)..][..<STRIDE]
+        if i32(row[5]) == FIRE {
+            let k: f32 = brightness(row)
+            weight += k
+            x += k * row[0]
+            y += k * row[1]
+        }
+    }
+    if weight < 1.0 {
+        if !fallback {
+            return
+        }
+        weight = 1.0
+        x = view.cam_x
+        y = view.cam_y
+    } else {
+        x /= weight
+        y /= weight
+    }
+    var near: f32 = 0.0
+    var spread: f32 = 0.0
+    for i in 0..<count {
+        let row: []f32 = rows[(i * STRIDE)..][..<STRIDE]
+        let dx: f32 = row[0] - x
+        let dy: f32 = row[1] - y
+        let d: f32 = dx * dx + dy * dy
+        match i32(row[5]) {
+            FIRE => spread += brightness(row) * d
+            1, 2, 3, 8 => {
+                if d < 35.0 * 35.0 {
+                    near += 1.0
+                }
+            }
+            _ => {}
+        }
+    }
+    let radius: f32 = math::sqrt(spread / weight)
+    let score: f32 = (
+        f32(math::pow(f64(weight), f64(f32(0.6))))
+        * math::sqrt((near + 60.0) * (math::min(radius, 9.0) + 1.0))
+    )
+    if !fallback && score < p.score * 1.05 {
+        return
+    }
+    p.score = score
+    p.x = x
+    p.y = y
+    p.radius = radius
+    p.view = view
+    p.rows->keep_first(0)
+    p.rows->append(rows)
+    p.effects = c::effects_now()
+    p.effects.hits = 0
+    c::render_keep_waves()
+    p.keeps += 1
+}
+
+#c(thread_bound)
+fn (p: mut Picture)->draw(hud: []f32, total: f64) {
+    let n: i32 = c::hud_picture(mut p.lettering, c::PICTURE_W, c::PICTURE_H, hud, total)
+    let tall: f32 = math::min(math::max(p.radius * 5.0, 40.0), 80.0)
+    var v: c::View = p.view
+    v.zoom = 44.0 / tall
+    v.cam_x = p.x - 0.19 * tall * c::PICTURE_W / c::PICTURE_H
+    v.cam_y = p.y + 0.03 * tall
+    v.shake = 0.0
+    v.dt = 0.0
+    v.hurt = 0.0
+    v.drain = 0.0
+    v.danger = 0.0
+    v.dim = 1.0
+    v.flash = 0.35
+    v.ca = 0.002
+    let live: c::FxOut = c::effects_now()
+    c::effects_show(p.effects)
+    c::render_picture(v, p.rows, i32(p.rows.len() / STRIDE), p.lettering, n)
+    c::effects_show(live)
+}
+
+#c(thread_bound)
+fn (p: mut Picture)->step(hud: []f32, total: f64, rows: []f32, view: c::View, dt: f32) ?Ptr<u8> {
+    let phase: u32 = u32(hud[0])
+    let result: bool = phase == PHASE_FAILED || phase == PHASE_CLEARED || phase == PHASE_FINISHED
+    if phase != p.phase {
+        p.phase = phase
+        p.elapsed = 0.0
+        if p.state != Capture.Watch && p.state != Capture.Done {
+            c::render_picture_close()
+        }
+        p.state = Capture.Watch
+        if !result {
+            p.score = 0.0
+            p.rows->keep_first(0)
+            if phase == PHASE_CHAIN {
+                p.keeps = 0
+            }
+        }
+    }
+    if phase == PHASE_CHAIN {
+        p->watch(rows, view, false)
+    }
+    if !result {
+        return null
+    }
+    p.elapsed += dt
+    match p.state {
+        Capture.Watch => {
+            if p.elapsed < 0.25 {
+                return null
+            }
+            if p.rows.len() == 0 {
+                p->watch(rows, view, true)
+            }
+            c::render_picture_open(c::PICTURE_W, c::PICTURE_H)
+            p.state = Capture.Open
+        }
+        Capture.Open => {
+            p->draw(hud, total)
+            p.state = Capture.Drawn
+        }
+        Capture.Drawn => {
+            let pixels: ?Ptr<u8> = c::render_picture_read()
+            if pixels != null {
+                p.state = Capture.Read
+            }
+            return pixels
+        }
+        Capture.Read => {
+            c::render_picture_close()
+            p.state = Capture.Done
+        }
+        Capture.Done => {}
+    }
+    return null
+}
+
+#c(thread_bound)
+export c fn swarm_picture(
+    p: mut Presentation,
+    hud: []f32,
+    total: f64,
+    rows: []f32,
+    camera: AnyPtr,
+    dt: f32,
+) {
+    let view: Ptr<c::View> = ptr::cast(camera)
+    let pixels: ?Ptr<u8> = p.picture->step(hud, total, rows, ptr::read(view), dt)
+    if pixels != null {
+        c::picture_ready(pixels, p.picture.keeps)
+    }
+}

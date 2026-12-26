@@ -413,13 +413,15 @@ static void update(float dt, float px, float py) {
 EM_JS(void, web_picture, (const unsigned char *px, int w, int h), { if (window.swarmPicture) window.swarmPicture(HEAPU8.slice(px, px + w*h*4), w, h); });
 #endif
 static void picture(const View *v, float dt) {
-    unsigned char *px = picture_step(A.hud, A.zen_total, A.draw, A.draw_n, v, dt); if (!px) return;
+    swarm_picture(presentation, A.hud, SWARM_HUD_FLOATS, A.zen_total, A.draw, A.draw_n*INST, v, dt);
+}
+void picture_ready(unsigned char *px, int keeps) {
 #ifdef __EMSCRIPTEN__
     web_picture(px, PICTURE_W, PICTURE_H);
 #else
     if (A.result && A.time >= (A.at_n ? A.at[0] : 0)) {
         ExportImage((Image){ px, PICTURE_W, PICTURE_H, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }, A.result);
-        printf("%s  t=%.2f phase %d stage %d percent %.1f chain %.0f palette %d kept %d times\n", A.result, A.time, (int)A.hud[0], (int)A.hud[9], A.hud[21], A.hud[3], (int)A.hud[27], picture_keeps); A.result = NULL;
+        printf("%s  t=%.2f phase %d stage %d percent %.1f chain %.0f palette %d kept %d times\n", A.result, A.time, (int)A.hud[0], (int)A.hud[9], A.hud[21], A.hud[3], (int)A.hud[27], keeps); A.result = NULL;
     }
 #endif
     free(px);

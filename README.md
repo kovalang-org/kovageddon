@@ -20,7 +20,7 @@ Start in [`src/update.kova`](src/update.kova). Both the desktop loop (`play.kova
 
 The simulation, renderer, controls and [audio mixer](AUDIO.md) are written in [Kova](https://github.com/kovalang-org/kova). Desktop and browser share the code in [`src/`](src), including the [GLSL shaders](src/shaders). [raylib](https://www.raylib.com) provides the window, input and audio stream. [`js.js`](js.js) connects the page to the browser, including touch input, local scores, fullscreen and sharing.
 
-Use Kova [99124bfce](https://github.com/kovalang-org/kova/commit/99124bfcef3d3aa47bc26ae03a705f595d03ec36) or a compatible build. The commands below run from this repository on Linux, with `kova` on the PATH. Use a separate raylib checkout **outside** the game directory for each target: the two builds use different compiler flags but the same object filenames.
+Use Kova [2a2158f44](https://github.com/kovalang-org/kova/commit/2a2158f44aa2419624ba690793f98e314647cbb8) or a compatible build. The commands below run from this repository on Linux, with `kova` on the PATH. Use a separate raylib checkout **outside** the game directory for each target: the two builds use different compiler flags but the same object filenames.
 
 ### Desktop
 
@@ -59,7 +59,6 @@ ln -s libraylib.web.a "$RAYLIB/libraylib.a"
 Build and serve the page:
 
 ```sh
-export KOVA_INTERNAL_WASM=1
 export EMCC_CFLAGS="-I$RAYLIB -L$RAYLIB -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sINITIAL_MEMORY=64MB -sENVIRONMENT=web -Wno-unused-command-line-argument"
 kova build --release --target=browser-wasm --out-dir=build/browser cmd/game
 python3 -m http.server -d build/browser/game

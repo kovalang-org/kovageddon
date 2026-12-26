@@ -1,0 +1,120 @@
+import c
+import std::math
+
+struct Lens {
+    eye: [3]f32,
+    right: [3]f32,
+    up: [3]f32,
+    fwd: [3]f32,
+    vp: [16]f32,
+    w: f32,
+    h: f32,
+    tan_half: f32,
+    px_world: f32,
+}
+
+#c(never_blocks)
+fn Lens.look(v: c::View, w: f32, h: f32, sh: f32) Lens {
+    let pitch: f32 = choose(v.pitch > 0.0, v.pitch, 57.0) * PI_F / 180.0
+    let aspect: f32 = w / h
+    let zoom: f32 = choose(v.zoom > 0.05, v.zoom, 1.0)
+    // Keep the arena wide enough on phones held upright.
+    let height: f32 = math::max(44.0 / zoom, 36.0 / zoom / aspect)
+    let tan_half: f32 = c::tanf(34.0 * PI_F / 180.0 / 2.0)
+    let dist: f32 = height / (2.0 * tan_half) * c::sinf(pitch) * 1.06
+    let s: f32 = v.shake * v.shake
+    let t: f32 = v.time
+    let sx: f32 = s * 1.5 * (c::sinf(t * 61.0) + 0.6 * c::sinf(t * 97.0 + 1.0))
+    let sy: f32 = s * 1.5 * (c::sinf(t * 71.0 + 2.0) + 0.6 * c::sinf(t * 113.0))
+    let roll: f32 = s * 0.030 * c::sinf(t * 53.0 + 0.7)
+    let focus: [3]f32 = [v.cam_x + sx, v.cam_y + sy, 0.0]
+    let eye: [3]f32 = [focus[0], focus[1] - dist * c::cosf(pitch), dist * c::sinf(pitch)]
+    let fwd: [3]f32 = normal3(diff3(focus, eye))
+    let right: [3]f32 = normal3(cross3(fwd, [c::sinf(roll), 0.0, c::cosf(roll)]))
+    let up: [3]f32 = cross3(right, fwd)
+    let view: [16]f32 = [
+        right[0],
+        up[0],
+        -fwd[0],
+        0.0,
+        right[1],
+        up[1],
+        -fwd[1],
+        0.0,
+        right[2],
+        up[2],
+        -fwd[2],
+        0.0,
+        -dot3(right, eye),
+        -dot3(up, eye),
+        dot3(fwd, eye),
+        1.0,
+    ]
+    let zn: f32 = dist * 0.2
+    let zf: f32 = dist * 4.0 + 100.0
+    let f: f32 = 1.0 / tan_half
+    let proj: [16]f32 = [
+        f / aspect,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        f,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        (zf + zn) / (zn - zf),
+        -1.0,
+        0.0,
+        0.0,
+        2.0 * zf * zn / (zn - zf),
+        0.0,
+    ]
+    var vp: [16]f32 = [16]f32.filled(0.0)
+    for col in 0..<4 {
+        for i in 0..<4 {
+            for k in 0..<4 {
+                vp[col * 4 + i] += proj[k * 4 + i] * view[col * 4 + k]
+            }
+        }
+    }
+    return Lens{
+        eye: eye,
+        right: right,
+        up: up,
+        fwd: fwd,
+        vp: vp,
+        w: w,
+        h: h,
+        tan_half: tan_half,
+        px_world: 2.0 * tan_half * dist / sh,
+    }
+}
+
+// Output pixels (y down) to the arena plane z = 0.
+fn (cam: Lens).unproject(px: f32, py: f32) [2]f32 {
+    let nx: f32 = (2.0 * px / cam.w - 1.0) * cam.tan_half * cam.w / cam.h
+    let ny: f32 = (1.0 - 2.0 * py / cam.h) * cam.tan_half
+    var d: [3]f32 = cam.fwd
+    for i in 0..<3 {
+        d[i] = cam.fwd[i] + cam.right[i] * nx + cam.up[i] * ny
+    }
+    var t: f32 = 1000.0
+    if d[2] < -0.001 {
+        t = math::min(t, -cam.eye[2] / d[2])
+    }
+    return [cam.eye[0] + d[0] * t, cam.eye[1] + d[1] * t]
+}
+
+// Include solids that might be mirrored, lifted by a wave, or trailing a tail.
+fn (cam: Lens).visible(p: []f32) bool {
+    let m: [16]f32 = cam.vp
+    let rad: f32 = 4.0 * p[4] + 3.5
+    let fy: f32 = 1.0 / cam.tan_half
+    let fx: f32 = fy * cam.h / cam.w
+    let x: f32 = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]
+    let y: f32 = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]
+    let w: f32 = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15] + rad
+    return math::abs(x) <= w + rad * fx && math::abs(y) <= w + rad * fy
+}

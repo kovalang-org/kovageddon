@@ -20,7 +20,21 @@
 #include <sys/stat.h>
 #endif
 
+#ifdef __EMSCRIPTEN__
+void write_png(unsigned char *px,const char *path,int w,int h) {}
+#endif
 World world;
+static char description[512];
+void describe_gpu(const char *s) { snprintf(description,sizeof description,"%s",s); }
+static double render_ms[10];
+void swarm_time(Presentation*,double*,size_t);
+void swarm_plane(Presentation*,float,float,float*,size_t);
+void swarm_trails(Presentation*);
+void swarm_screen(Presentation*,const void*,int,int,int,const float*,size_t,bool,bool);
+void swarm_png(Presentation*,const char*);
+#ifdef __EMSCRIPTEN__
+EM_JS(void, web_pack_read, (unsigned char *to, int n), { GLctx.getBufferSubData(GLctx.PIXEL_PACK_BUFFER, 0, HEAPU8, to, n); });
+#endif
 FxOut fx;
 float fx_detail = 1;
 static Presentation *presentation;
@@ -245,7 +259,7 @@ static Input read_input(float px, float py, float dt) {
         } else go |= tap;
         in.press |= tap;
         web_cursor(has_mouse && (over || on));
-        render_unproject(ptr_x, ptr_y, &in.ax, &in.ay);
+        float plane[2]; swarm_plane(presentation,ptr_x,ptr_y,plane,2); in.ax=plane[0]; in.ay=plane[1];
         if (has_mouse) {
             if (A.mouse_any && fabsf(ptr_x - A.mouse_x) + fabsf(ptr_y - A.mouse_y) > 2) { A.mouse = true; if (A.device == DEVICE_PAD) A.device = DEVICE_COMPUTER; A.key_x = A.key_y = 0; }
             A.mouse_any = true; A.mouse_x = ptr_x; A.mouse_y = ptr_y;
@@ -313,7 +327,8 @@ static void write_wav_header(void) {
     fseek(A.wavf, 0, SEEK_SET); fwrite("RIFF", 1, 4, A.wavf); fwrite(&z, 4, 1, A.wavf); fwrite("WAVEfmt ", 1, 8, A.wavf); fwrite(&s, 4, 1, A.wavf);
     fwrite(&pcm, 2, 1, A.wavf); fwrite(&ch, 2, 1, A.wavf); fwrite(&r, 4, 1, A.wavf); fwrite(&b, 4, 1, A.wavf); fwrite(&al, 2, 1, A.wavf); fwrite(&bit, 2, 1, A.wavf); fwrite("data", 1, 4, A.wavf); fwrite(&d, 4, 1, A.wavf);
 }
-static void save_png(const char *path, int w, int h) { Image im = { render_read_rgba(), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }; ExportImage(im, path); free(im.data); }
+static void save_png(const char *path,int w,int h) {swarm_png(presentation,path);}
+void write_png(unsigned char *pixels, const char *path,int w,int h) { Image im = { pixels, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }; ExportImage(im, path);  }
 #endif
 
 // ---- the stage intro. The game has taken the first step of the stage and is held there; only the picture moves.
@@ -394,7 +409,7 @@ static void update(float dt, float px, float py) {
     int phase = (int)h[SWARM_HUD_PHASE]; A.phase_t += dt;
     if (phase != A.phase) {
         A.phase_t = 0; A.phase = phase; A.new_best = false;
-        if (phase == SWARM_PHASE_HERD) render_reset_trails();
+        if (phase == SWARM_PHASE_HERD) swarm_trails(presentation);
         if (is_zen()) { if (phase == SWARM_PHASE_CLEARED) { A.new_best = h[SWARM_HUD_CHAIN] > A.zen_before; save(); } }
         else if ((phase == SWARM_PHASE_CLEARED || phase == SWARM_PHASE_FINISHED) && !A.auto_play) {
             int st = (int)h[SWARM_HUD_WAVE]; float pc = h[SWARM_HUD_PERCENT];
@@ -416,16 +431,16 @@ EM_JS(void, web_picture, (const unsigned char *px, int w, int h), { if (window.s
 static void picture(const View *v, float dt) {
     swarm_picture(presentation, A.hud, SWARM_HUD_FLOATS, A.zen_total, A.draw, A.draw_n*INST, v, dt);
 }
-void picture_ready(unsigned char *px, int keeps) {
+void picture_ready(const unsigned char *px, int keeps) {
 #ifdef __EMSCRIPTEN__
     web_picture(px, PICTURE_W, PICTURE_H);
 #else
     if (A.result && A.time >= (A.at_n ? A.at[0] : 0)) {
-        ExportImage((Image){ px, PICTURE_W, PICTURE_H, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }, A.result);
+        ExportImage((Image){ (void *)px, PICTURE_W, PICTURE_H, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 }, A.result);
         printf("%s  t=%.2f phase %d stage %d percent %.1f chain %.0f palette %d kept %d times\n", A.result, A.time, (int)A.hud[0], (int)A.hud[9], A.hud[21], A.hud[3], (int)A.hud[27], keeps); A.result = NULL;
     }
 #endif
-    free(px);
+
 }
 static void draw(int w, int h, float dt, bool to_image) {
     const float *hd = A.hud; int phase = (int)hd[SWARM_HUD_PHASE]; bool res = phase == SWARM_PHASE_FAILED || phase == SWARM_PHASE_CLEARED || phase == SWARM_PHASE_FINISHED;
@@ -447,7 +462,7 @@ static void draw(int w, int h, float dt, bool to_image) {
     v.flash = A.flash; v.ca = .004f*A.flash + .006f*fx.punch + .02f*fx.hurt; v.dim = dim; v.hurt = fx.hurt*.22f; v.drain = A.drain*.92f; v.danger = phase == SWARM_PHASE_HERD ? hd[SWARM_HUD_DANGER]*(is_zen() ? .5f : 1) : 0;
     for (int i = 0; i < A.inst_n; i++) if (A.inst[i*10 + 5] == 0) { v.player_x = A.inst[i*10]; v.player_y = A.inst[i*10 + 1]; v.player_on = true; break; }
     if (!A.bench) picture(&v, dt);
-    render_resize(w, h, A.quality); render_set_view(&v);
+    
     A.view_w = w; A.view_h = h;
     HudIn hi = { .w = w, .h = h, .time = A.time, .dt = A.paused ? 0 : dt, .hud = hd, .pick = A.pick, .off = A.off, .kept = A.kept, .card = A.card, .device = A.device, .in_intro = A.intro > 0, .times = A.times, .intro = A.times->all - A.intro, .intro_foes = A.foes, .muted = A.muted, .paused = A.paused, .best_stage = A.best_stage, .best_pct = A.best_pct, .best_average = A.best_average, .new_best = A.new_best,
         .choice = A.choice, .zen_total = A.zen_total, .zen_best = A.zen_best, .safe_left = A.web[21], .safe_top = A.web[22] };
@@ -455,7 +470,7 @@ static void draw(int w, int h, float dt, bool to_image) {
     char fps[96] = ""; if (A.fps_on) { int k = snprintf(fps, sizeof fps, "%.0f FPS  WORST %.0f MS  QUALITY %d", A.fps, A.fps_worst, A.quality); if (A.blast_ms > 0) snprintf(fps + k, sizeof fps - (size_t)k, "  BLAST %.0f FPS, WORST %.0f MS", A.blast_fps, A.blast_worst); }
     hi.fps = fps; A.seg_n = A.bench ? 0 : swarm_draw_hud(presentation, A.segs, &hi, hd, SWARM_HUD_FLOATS);
     if (!A.bench && swarm_target_passed(presentation)) { audio_play(SND_TARGET, .75f, 1, 0, 0); fx.punch = fmaxf(fx.punch, .45f); }
-    render_frame(A.draw, A.draw_n, A.segs, A.seg_n, to_image);
+    swarm_screen(presentation,&v,w,h,A.quality,A.draw,A.draw_n*INST,to_image,A.perf);
 }
 
 // When frames miss the screen's own rate, drop a level of effects within a fraction of a second. A chain costs more than the rest, so it has
@@ -506,7 +521,7 @@ static void run_bench(void) {
         if (i >= 0) { sim[i] = t1 - t0; cpu[i] = t2 - t1; gpu[i] = (double)ns/1e6; }
     }
     qsort(sim, M, 8, cmpd); qsort(cpu, M, 8, cmpd); qsort(gpu, M, 8, cmpd);
-    printf("bench %d instances (%d drawn), quality %d: update %.2f ms, draw calls %.2f ms (p95 %.2f), GPU %.2f ms (p95 %.2f) on %s\n", A.bench, A.draw_n, A.quality, sim[M/2], cpu[M/2], cpu[M*95/100], gpu[M/2], gpu[M*95/100], render_describe());
+    printf("bench %d instances (%d drawn), quality %d: update %.2f ms, draw calls %.2f ms (p95 %.2f), GPU %.2f ms (p95 %.2f) on %s\n", A.bench, A.draw_n, A.quality, sim[M/2], cpu[M/2], cpu[M*95/100], gpu[M/2], gpu[M*95/100], description);
 }
 // Every frame's cost by pass while a chain runs (or everywhere, when none does), then the mean of the slowest twentieth.
 static void perf(int frame, double cpu) {
@@ -521,7 +536,7 @@ static void perf(int frame, double cpu) {
     if (!rows) rows = calloc(60*120, sizeof *rows);
     if (n >= 60*120) return;
     static bool chain; if ((int)A.hud[SWARM_HUD_PHASE] == SWARM_PHASE_CHAIN) { if (!chain) n = 0; chain = true; } else if (chain) return;
-    render_timing(); double sum = 0; for (int k = 0; k < PASSES; k++) { rows[n][k] = render_ms[k]; sum += render_ms[k]; }
+    swarm_time(presentation,render_ms,10); double sum = 0; for (int k = 0; k < PASSES; k++) { rows[n][k] = render_ms[k]; sum += render_ms[k]; }
     rows[n][PASSES] = all[n] = sum; rows[n++][PASSES + 1] = cpu;
 }
 static void run_offline(void) {
@@ -533,7 +548,7 @@ static void run_offline(void) {
     if (A.frames_dir) mkdir(A.frames_dir, 0755);
     if (A.wav) { A.wavf = fopen(A.wav, "wb"); if (A.wavf) write_wav_header(); }
     for (int i = 1; i <= total; i++) {
-        double t0 = now_ms(); render_timed = A.perf; update(1/60.0f, 1, 1); draw(A.w, A.h, 1/60.0f, true);
+        double t0 = now_ms();  update(1/60.0f, 1, 1); draw(A.w, A.h, 1/60.0f, true);
         if (A.perf) perf(i, now_ms() - t0);
         if (A.wavf) { short pcm[735*2]; audio_render(A.wavbuf, 735); for (int k = 0; k < 1470; k++) { A.peak = fmaxf(A.peak, fabsf(A.wavbuf[k])); pcm[k] = (short)(A.wavbuf[k]*32767); } fwrite(pcm, 4, 735, A.wavf); A.pcm_n += 735; }
         if (A.frames_dir) { char p[1024]; snprintf(p, sizeof p, "%s/%05d.png", A.frames_dir, i); save_png(p, A.w, A.h); }
@@ -545,7 +560,7 @@ static void run_offline(void) {
     }
     if (A.wavf) { write_wav_header(); fclose(A.wavf); printf("%s: %.1f s, peak %.3f\n", A.wav, (double)A.pcm_n/44100, A.peak); }
     if (A.perf) perf(0, 0);
-    printf("game %.2f ms a frame (recent average); %s\n", A.game_ms, render_describe());
+    printf("game %.2f ms a frame (recent average); %s\n", A.game_ms, description);
 }
 static void loop(void) {
     double last = now_ms();
@@ -613,7 +628,7 @@ static void web_frame(void) {
     int phase = (int)A.hud[SWARM_HUD_PHASE];
     HudBox b; swarm_pause_button(w, h, A.web[21], A.web[22], &b); bool way = swarm_corner_shown(phase, is_zen(), A.intro > 0, A.paused); A.web[17] = b.x + b.w*.5f; A.web[18] = b.y + b.h*.5f; A.web[19] = way ? b.w*.66f : 0;   // a finger needs more room than an arrow
     if (phase != shown) { shown = phase; web_phase(phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], is_zen(), A.hud[SWARM_HUD_AVERAGE], A.zen_total, A.zen_best); }
-    if (A.frames%5 == 0 || frozen) { double more[14] = { is_zen(), A.hud[SWARM_HUD_ZEN_KILLS], A.zen_total, A.zen_best, A.hud[SWARM_HUD_PALETTE], A.hud[SWARM_HUD_STYLE], A.hud[SWARM_HUD_AVERAGE], A.hud[SWARM_HUD_NEXT_IN], A.choice, A.hud[SWARM_HUD_SWARM], A.hud[SWARM_HUD_HEALTH], A.paused, A.pick, A.off }; char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.game_ms, A.draw_n, hs, render_describe(), A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality, A.ship_x, A.ship_y, A.intro, A.hud[SWARM_HUD_TIME_LEFT], A.hud[SWARM_HUD_CHARGE], A.hud[SWARM_HUD_DASH], A.device, more); }
+    if (A.frames%5 == 0 || frozen) { double more[14] = { is_zen(), A.hud[SWARM_HUD_ZEN_KILLS], A.zen_total, A.zen_best, A.hud[SWARM_HUD_PALETTE], A.hud[SWARM_HUD_STYLE], A.hud[SWARM_HUD_AVERAGE], A.hud[SWARM_HUD_NEXT_IN], A.choice, A.hud[SWARM_HUD_SWARM], A.hud[SWARM_HUD_HEALTH], A.paused, A.pick, A.off }; char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.game_ms, A.draw_n, hs, description, A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality, A.ship_x, A.ship_y, A.intro, A.hud[SWARM_HUD_TIME_LEFT], A.hud[SWARM_HUD_CHARGE], A.hud[SWARM_HUD_DASH], A.device, more); }
     if (!stepped) { adapt(ms); PollInputEvents(); }
 }
 #endif
@@ -629,7 +644,7 @@ EMSCRIPTEN_KEEPALIVE
 void game_arg(const char *arg) { if (argc < 127) argv[argc++] = strdup(arg); }
 int game_run(void) {
 #ifdef __EMSCRIPTEN__
-    EM_ASM({ for (const arg of Module.gameArgs || []) _game_arg(stringToUTF8OnStack(arg)); });
+    EM_ASM({ for (const arg of window.gameArgs || []) _game_arg(stringToUTF8OnStack(arg)); });
 #endif
     A.seed = CHALLENGE;
     A.w = 1280; A.h = 720; A.phase = -1; args(argc, argv);
@@ -641,7 +656,7 @@ int game_run(void) {
     SetTraceLogLevel(LOG_WARNING);
 #endif
     InitWindow(A.offline ? 64 : A.w, A.offline ? 64 : A.h, "Kovageddon"); SetExitKey(KEY_NULL);
-    if (!IsWindowReady() || !render_init()) { fprintf(stderr, "swarm: no usable OpenGL 3.3 / WebGL2 context\n"); return 1; }
+    if (!IsWindowReady()) { fprintf(stderr, "swarm: no usable OpenGL 3.3 / WebGL2 context\n"); return 1; }
     audio_init(); A.times = &INTRO_STAGE;
 #ifdef __EMSCRIPTEN__
     if (EM_ASM_INT({ return matchMedia('(prefers-reduced-motion: reduce)').matches; })) A.off = OFF_SHAKE;   // until the player says otherwise

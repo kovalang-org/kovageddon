@@ -1,0 +1,441 @@
+import c
+import std::math
+
+// Discard attachments on tile GPUs rather than writing them back to memory.
+#c(thread_bound)
+fn discard_target(which: u32, depth: bool, colour: bool) {
+    var attachments: [2]u32 = [c::GL_COLOR_ATTACHMENT0, c::GL_COLOR_ATTACHMENT0]
+    if depth {
+        attachments[0] = c::GL_DEPTH_ATTACHMENT
+    }
+    var n: i32 = 1
+    if depth && colour {
+        n = 2
+    }
+    c::glInvalidateFramebuffer(which, n, attachments)
+}
+
+#c(thread_bound)
+fn (r: mut Renderer)->mark(i: usize) {
+    if !r.timed {
+        return
+    }
+    if r.marks[0] == 0 {
+        c::glGenQueries(11, mut r.marks)
+    }
+    c::timestamp(r.marks[i])
+}
+
+#c(thread_bound)
+fn (r: mut Renderer)->frame(
+    v: c::View,
+    rows: []f32,
+    hud: []c::HudSeg,
+    world: World,
+    fx: mut c::FxOut,
+    to_image: bool,
+    still: bool,
+) {
+    let half: f32 = v.arena * 1.12 + 2.0
+    let g: Programs = r.programs
+    r->sort(rows)
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_inst)
+    c::buffer_data(
+        c::GL_ARRAY_BUFFER,
+        math::max(1, r.first[KINDS]) * 48,
+        r.sorted,
+        c::GL_STREAM_DRAW,
+    )
+    c::glDisable(c::GL_CULL_FACE)
+    c::glDisable(c::GL_SCISSOR_TEST)
+    c::glDisable(c::GL_DEPTH_TEST)
+    c::glDepthMask(c::GL_TRUE)
+
+    c::glColorMask(c::GL_TRUE, c::GL_TRUE, c::GL_TRUE, c::GL_TRUE)
+    c::glDisable(c::GL_BLEND)
+    c::glBlendEquation(c::GL_FUNC_ADD)
+
+    r->mark(0)
+
+    // waves: fixed 60 Hz steps, slowed with the game
+    if r.wave_at >= 0 {
+        r.wave_t = math::min(r.wave_t + v.dt * 60, 4)
+        c::glViewport(0, 0, WAVE_SIZE, WAVE_SIZE)
+        c::glUseProgram(g.wave)
+
+        for r.wave_t >= 1.0 || fx.hits > 0 {
+            r.wave_t = math::max(r.wave_t - 1, 0)
+            let to: i32 = 1 - r.wave_at
+
+            c::glBindFramebuffer(c::GL_FRAMEBUFFER, r.waves[usize(to)].fbo)
+
+            r.u->texture(g.wave, "u_wave", 2, r.waves[usize(r.wave_at)].tex)
+            r.u->scalar(g.wave, "u_half", half)
+            r.u->scalar(g.wave, "u_arena", v.arena)
+
+            c::glUniform1i(r.u->loc(g.wave, "u_hits"), fx.hits)
+            if fx.hits > 0 {
+                c::glUniform4fv(r.u->loc(g.wave, "u_hit"), fx.hits, fx.hit)
+                fx.hits = 0
+            }
+            r.full_quad()
+            r.wave_at = to
+        }
+    }
+    fx.hits = 0
+
+    // light map, rebuilt
+    // trail map, faded and added to
+    c::glEnable(c::GL_BLEND)
+    c::glBlendFunc(c::GL_ONE, c::GL_ONE)
+
+    c::glBindFramebuffer(c::GL_FRAMEBUFFER, r.light_t.fbo)
+    c::glViewport(0, 0, LIGHT_SIZE, LIGHT_SIZE)
+    c::glClearColor(0, 0, 0, 0)
+    c::glClear(c::GL_COLOR_BUFFER_BIT)
+
+    c::glUseProgram(g.light)
+    r.u->scalar(g.light, "u_half", half)
+    r.u->scalar(g.light, "u_gain", 1)
+
+    r.draw_quads(0, 0)
+    r.draw_quads(4, 7)
+    r.draw_quads(10, 10)
+
+    let keep: f32 = choose(still, 0.0, c::expf(-v.dt * 4.0))
+    c::glBindFramebuffer(c::GL_FRAMEBUFFER, r.trail_tex.fbo)
+    c::glViewport(0, 0, TRAIL_SIZE, TRAIL_SIZE)
+
+    c::glUseProgram(g.fade)
+    r.u->scalar(g.fade, "u_k", keep)
+    c::glBlendFunc(c::GL_ZERO, c::GL_SRC_ALPHA)
+    r.full_quad()
+
+    c::glUseProgram(g.trailp)
+    r.u->scalar(g.trailp, "u_half", half)
+    r.u->scalar(g.trailp, "u_gain", 1 - keep)
+    c::glBlendFunc(c::GL_ONE, c::GL_ONE)
+
+    r.draw_quads(0, 4)
+    r.draw_quads(8, 8)
+    r.draw_quads(10, 10)
+
+    // what of the floor's look is smooth, worked out per cell of a map instead of per pixel
+    c::glDisable(c::GL_BLEND)
+
+    var lo: [2]f32 = [half, half]
+    var hi: [2]f32 = [-half, -half]
+    for i in 0..<4 {
+        let point: [2]f32 = r.lens.unproject(
+            choose((i & 1) != 0, r.lens.w, 0.0),
+            choose((i & 2) != 0, r.lens.h, 0.0),
+        )
+        for k in 0..<2 {
+            lo[k] = math::min(lo[k], point[k])
+            hi[k] = math::max(hi[k], point[k])
+        }
+    }
+    for k in 0..<2 {
+        lo[k] = clamp01((lo[k] - 4.0) / half * 0.5 + 0.5) * f32(GLOSS_SIZE)
+        hi[k] = clamp01((hi[k] + 4.0) / half * 0.5 + 0.5) * f32(GLOSS_SIZE)
+    }
+    c::glEnable(c::GL_SCISSOR_TEST)
+    c::glScissor(i32(lo[0]), i32(lo[1]), i32(hi[0] - lo[0]) + 1, i32(hi[1] - lo[1]) + 1)
+
+    let px: f32 = choose(v.player_on, v.player_x, 1e4)
+    c::glBindFramebuffer(c::GL_FRAMEBUFFER, r.gloss_t.fbo)
+    c::glViewport(0, 0, GLOSS_SIZE, GLOSS_SIZE)
+    c::glUseProgram(g.gloss)
+    r->common_maps(g.gloss, v)
+
+    r.u->triple(g.gloss, "u_eye", r.lens.eye)
+    r.u->triple(g.gloss, "u_c_floor", world.colours[0])
+    r.u->triple(g.gloss, "u_c_sheen", world.colours[1])
+    r.u->pair(g.gloss, "u_player", px, v.player_y)
+    r.full_quad()
+
+    c::glDisable(c::GL_SCISSOR_TEST)
+
+    r->mark(1)
+
+    // scene
+    var fbo: u32 = r.screen.ms_fbo
+    if fbo == 0 {
+        fbo = r.screen.scene.fbo
+    }
+    c::glBindFramebuffer(c::GL_FRAMEBUFFER, fbo)
+    c::glViewport(0, 0, r.screen.sw, r.screen.sh)
+    c::glClearColor(0, 0, 0, 0)
+    c::glClear(c::GL_COLOR_BUFFER_BIT | c::GL_DEPTH_BUFFER_BIT)
+    // black is much the cheapest to clear to
+    // Front to back, so that what is hidden isn't shaded. Layers don't meet in depth: each has its own slice of the range.
+    c::glEnable(c::GL_DEPTH_TEST)
+    c::glDepthFunc(c::GL_LEQUAL)
+    c::glDisable(c::GL_BLEND)
+
+    c::glDepthRangef(0, 0.4)
+    r->draw_shapes(false, v)
+
+    r->mark(2)
+
+    c::glDepthRangef(0.6, 1)
+
+    r->scene_uniforms(g.floorp, v)
+    r->common_maps(g.floorp, v)
+    r.u->texture(g.floorp, "u_gloss_a", 3, r.gloss_t.tex)
+    r.u->texture(g.floorp, "u_gloss_b", 4, r.gloss_b.tex)
+
+    r.u->triple(g.floorp, "u_c_grid", world.colours[2])
+    r.u->triple(g.floorp, "u_c_rim", world.colours[3])
+    r.u->scalar(g.floorp, "u_danger", v.danger)
+    r.u->scalar(g.floorp, "u_hurt", v.hurt)
+
+    c::glBindVertexArray(r.vao_floor)
+    c::glDrawElements(c::GL_TRIANGLES, r.floor_n, c::GL_UNSIGNED_SHORT, null)
+
+    r->scene_uniforms(g.back, v)
+    r->common_maps(g.back, v)
+    r.u->triple(g.back, "u_c_face", world.colours[4])
+    r.u->triple(g.back, "u_c_edge", world.colours[5])
+    r.u->triple(g.back, "u_c_win_a", world.colours[6])
+    r.u->triple(g.back, "u_c_win_b", world.colours[7])
+
+    c::glBindVertexArray(r.vao_back)
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_mesh)
+    c::glEnableVertexAttribArray(1)
+
+    c::glVertexAttribPointer(0, 3, c::GL_FLOAT, c::GL_FALSE, 36, null)
+    c::glVertexAttribPointer(1, 3, c::GL_FLOAT, c::GL_FALSE, 36, c::buffer_offset(12))
+
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_back)
+    c::glVertexAttribPointer(3, 4, c::GL_FLOAT, c::GL_FALSE, 16, null)
+
+    c::glDrawArraysInstanced(c::GL_TRIANGLES, r.mesh[KINDS].first, r.mesh[KINDS].count, PILLARS)
+
+    c::glUseProgram(g.sky)
+    r.u->triple(g.sky, "u_sky", world.colours[9])
+    r.full_quad()
+
+    r->mark(3)
+
+    // the mirrored swarm is added over the floor
+    c::glEnable(c::GL_BLEND)
+
+    if r.screen.q.mirror {
+        c::glDepthRangef(0.5, 0.6)
+        c::glBlendFunc(c::GL_ONE, c::GL_ONE)
+        r->draw_shapes(true, v)
+    }
+    r->mark(4)
+
+    c::glDepthRangef(0.45, 0.45)
+    c::glDepthMask(c::GL_FALSE)
+    c::glBlendFunc(c::GL_ONE, c::GL_ONE_MINUS_SRC_ALPHA)
+
+    let nr: f32 = r.count(5)
+    let ns: f32 = r.count(4)
+    let nf: f32 = r.count(10)
+    r->scene_uniforms(g.ring, v)
+    r.u->scalar(g.ring, "u_gain", 1 / (1 + f32(nr) * 0.012))
+
+    r.draw_quads(5, 5)
+
+    r.u->scalar(g.ring, "u_gain", 1)
+    r.draw_quads(7, 7)
+
+    if r.screen.q.tails {
+        r->scene_uniforms(g.tail, v)
+        r->common_maps(g.tail, v)
+        r.u->scalar(g.tail, "u_gain", 1)
+        let enemies: [4]usize = [1, 2, 3, 8]
+        for k in enemies {
+            r.quads(r.first[k], r.seen[k])
+        }
+    }
+    r->mark(5)
+
+    c::glDepthRangef(0, 0.4)
+
+    r->scene_uniforms(g.spark, v)
+    r.u->scalar(g.spark, "u_gain", 0.20 + 0.80 / (1 + f32(ns) * 0.0011))
+
+    r.draw_quads(4, 4)
+
+    c::glDisable(c::GL_DEPTH_TEST)
+    c::glDepthMask(c::GL_TRUE)
+    c::glDepthRangef(0, 1)
+
+    r->mark(6)
+
+    // What is left has no depth and no edges: blending it over the resolved picture gives the same, at one sample a pixel.
+    if r.screen.ms_fbo != 0 {
+        c::glBindFramebuffer(c::GL_READ_FRAMEBUFFER, r.screen.ms_fbo)
+        c::glBindFramebuffer(c::GL_DRAW_FRAMEBUFFER, r.screen.scene.fbo)
+        c::glDisable(c::GL_BLEND)
+
+        c::glBlitFramebuffer(
+            0,
+            0,
+            r.screen.sw,
+            r.screen.sh,
+            0,
+            0,
+            r.screen.sw,
+            r.screen.sh,
+            c::GL_COLOR_BUFFER_BIT,
+            c::GL_NEAREST,
+        )
+
+        discard_target(c::GL_READ_FRAMEBUFFER, true, true)
+        c::glBindFramebuffer(c::GL_FRAMEBUFFER, r.screen.scene.fbo)
+        c::glEnable(c::GL_BLEND)
+    }
+    r->mark(7)
+
+    r->scene_uniforms(g.fire, v)
+    r.u->triple(g.fire, "u_right", r.lens.right)
+    r.u->triple(g.fire, "u_up", r.lens.up)
+    r.u->scalar(g.fire, "u_gain", 1 / (1 + f32(nf) * 0.0012))
+    r.u->texture(g.fire, "u_noise", 0, r.noise_t.tex)
+
+    r.draw_quads(10, 10)
+
+    r->scene_uniforms(g.dust, v)
+    r.u->triple(g.dust, "u_c_dust", world.colours[8])
+    c::glBlendFunc(c::GL_ONE, c::GL_ONE)
+
+    c::glBindVertexArray(r.vao_back)
+    c::glDisableVertexAttribArray(1)
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_quad)
+    c::glVertexAttribPointer(0, 2, c::GL_FLOAT, c::GL_FALSE, 8, null)
+
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_back)
+    c::glVertexAttribPointer(
+        3,
+        4,
+        c::GL_FLOAT,
+        c::GL_FALSE,
+        16,
+        c::buffer_offset(usize(PILLARS) * 16),
+    )
+
+    c::glDrawArraysInstanced(c::GL_TRIANGLE_STRIP, 0, 4, DUST)
+
+    c::glBlendFunc(c::GL_ONE, c::GL_ONE_MINUS_SRC_ALPHA)
+    r->draw_halos(v)
+
+    c::glDisable(c::GL_BLEND)
+    if r.screen.ms_fbo == 0 {
+        discard_target(c::GL_FRAMEBUFFER, true, false)
+    }
+
+    r->mark(8)
+
+    // bloom
+    var src: Target = r.screen.scene
+    for i in 0..<r.screen.levels {
+        let d: Target = r.screen.bloom[i]
+        c::glBindFramebuffer(c::GL_FRAMEBUFFER, d.fbo)
+        c::glViewport(0, 0, d.w, d.h)
+        var p: u32 = g.down
+        if i == 0 {
+            p = g.down1
+        }
+        c::glUseProgram(p)
+        discard_target(c::GL_FRAMEBUFFER, false, true)
+        r.u->texture(p, "u_tex", 0, src.tex)
+        r.u->pair(p, "u_texel", 1.0 / f32(src.w), 1.0 / f32(src.h))
+
+        r.full_quad()
+        src = d
+    }
+    c::glUseProgram(g.upp)
+    c::glEnable(c::GL_BLEND)
+    c::glBlendFunc(c::GL_SRC_ALPHA, c::GL_ONE_MINUS_SRC_ALPHA)
+
+    var level: usize = r.screen.levels
+    for level > 2 {
+        level -= 1
+        let s: Target = r.screen.bloom[level]
+        let d: Target = r.screen.bloom[level - 1]
+        c::glBindFramebuffer(c::GL_FRAMEBUFFER, d.fbo)
+        c::glViewport(0, 0, d.w, d.h)
+        r.u->texture(g.upp, "u_tex", 0, s.tex)
+        r.u->pair(g.upp, "u_texel", 1.0 / f32(s.w), 1.0 / f32(s.h))
+        r.u->scalar(g.upp, "u_k", 0.58)
+
+        r.full_quad()
+    }
+
+    r->mark(9)
+
+    // HUD layer
+    c::glBindFramebuffer(c::GL_FRAMEBUFFER, r.screen.hudt.fbo)
+    c::glViewport(0, 0, r.screen.w, r.screen.h)
+    c::glClearColor(0, 0, 0, 0)
+    c::glClear(c::GL_COLOR_BUFFER_BIT)
+
+    if i32(hud.len()) > 0 {
+        c::glBlendEquation(c::GL_MAX)
+        c::glBlendFunc(c::GL_ONE, c::GL_ONE)
+
+        c::glUseProgram(g.hud)
+        r.u->pair(g.hud, "u_size", f32(r.screen.w), f32(r.screen.h))
+
+        c::glBindVertexArray(r.vao_hud)
+        c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_hud)
+
+        c::buffer_data(c::GL_ARRAY_BUFFER, hud.len() * 48, hud, c::GL_STREAM_DRAW)
+        c::glDrawArraysInstanced(c::GL_TRIANGLE_STRIP, 0, 4, i32(hud.len()))
+
+        c::glBlendEquation(c::GL_FUNC_ADD)
+    }
+    c::glDisable(c::GL_BLEND)
+
+    // composite
+    var output: u32 = 0
+    if to_image {
+        output = r.screen.out.fbo
+    }
+    c::glBindFramebuffer(c::GL_FRAMEBUFFER, output)
+    c::glViewport(0, 0, r.screen.w, r.screen.h)
+    let p: u32 = g.final
+    c::glUseProgram(p)
+
+    r.u->texture(p, "u_tex", 0, r.screen.scene.tex)
+    r.u->texture(p, "u_bloom", 1, r.screen.bloom[0].tex)
+    r.u->texture(p, "u_hud", 2, r.screen.hudt.tex)
+    r.u->texture(p, "u_bloom2", 3, r.screen.bloom[math::min(1, r.screen.levels - 1)].tex)
+
+    r.u->scalar(p, "u_k", 0.50 + 0.15 * v.flash)
+    r.u->scalar(p, "u_ca", v.ca)
+    r.u->scalar(p, "u_flash", v.flash)
+    r.u->scalar(p, "u_dim", v.dim)
+    r.u->scalar(p, "u_hurt", v.hurt)
+
+    r.u->scalar(p, "u_time", v.time)
+    r.u->scalar(p, "u_aspect", f32(r.screen.w) / f32(r.screen.h))
+    r.u->scalar(p, "u_drain", v.drain)
+
+    c::glUniform3fv(r.u->loc(p, "u_eye"), 1, r.lens.eye)
+    c::glUniform3fv(r.u->loc(p, "u_fwd"), 1, r.lens.fwd)
+    c::glUniform3fv(r.u->loc(p, "u_right"), 1, r.lens.right)
+    c::glUniform3fv(r.u->loc(p, "u_up"), 1, r.lens.up)
+    r.u->scalar(p, "u_tan", r.lens.tan_half)
+
+    var shocks: i32 = 0
+    if r.screen.q.refract {
+        shocks = fx.shocks
+    }
+    c::glUniform1i(r.u->loc(p, "u_shocks"), shocks)
+    if shocks > 0 {
+        c::glUniform4fv(r.u->loc(p, "u_shock"), shocks, fx.shock)
+    }
+    r.full_quad()
+
+    r->mark(10)
+
+    c::glActiveTexture(c::GL_TEXTURE0)
+    c::glBindVertexArray(0)
+    c::glUseProgram(0)
+}

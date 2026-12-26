@@ -41,7 +41,7 @@ fn brightness(row: []f32) f32 {
 
 // Prefer lots of fire, with much of the swarm still around it.
 #c(never_blocks)
-fn (p: mut Picture)->watch(rows: []f32, view: c::View, fallback: bool) {
+fn (p: mut Picture)->watch(r: Renderer, rows: []f32, view: c::View, fallback: bool) {
     let count: usize = rows.len() / STRIDE
     var weight: f32 = 0.0
     var x: f32 = 0.0
@@ -100,12 +100,12 @@ fn (p: mut Picture)->watch(rows: []f32, view: c::View, fallback: bool) {
     p.rows->append(rows)
     p.effects = c::effects_now()
     p.effects.hits = 0
-    c::render_keep_waves()
+    r.keep_waves()
     p.keeps += 1
 }
 
 #c(thread_bound)
-fn (p: mut Picture)->draw(hud: []f32, total: f64) {
+fn (p: mut Picture)->draw(r: mut Renderer, world: World, hud: []f32, total: f64) {
     p.lettering.strokes->keep_first(0)
     p.lettering->hud_picture(c::PICTURE_W, c::PICTURE_H, hud, total)
     let tall: f32 = math::min(math::max(p.radius * 5.0, 40.0), 80.0)
@@ -121,27 +121,26 @@ fn (p: mut Picture)->draw(hud: []f32, total: f64) {
     v.dim = 1.0
     v.flash = 0.35
     v.ca = 0.002
-    let live: c::FxOut = c::effects_now()
-    c::effects_show(p.effects)
-    c::render_picture(
-        v,
-        p.rows,
-        i32(p.rows.len() / STRIDE),
-        p.lettering.strokes,
-        i32(p.lettering.strokes.len()),
-    )
-    c::effects_show(live)
+    r->picture(v, p.rows, p.lettering.strokes, world, mut p.effects)
 }
 
 #c(thread_bound)
-fn (p: mut Picture)->step(hud: []f32, total: f64, rows: []f32, view: c::View, dt: f32) ?Ptr<u8> {
+fn (p: mut Picture)->step(
+    r: mut Renderer,
+    world: World,
+    hud: []f32,
+    total: f64,
+    rows: []f32,
+    view: c::View,
+    dt: f32,
+) ?List<u8> {
     let phase: u32 = u32(hud[0])
     let result: bool = phase == PHASE_FAILED || phase == PHASE_CLEARED || phase == PHASE_FINISHED
     if phase != p.phase {
         p.phase = phase
         p.elapsed = 0.0
         if p.state != Capture.Watch && p.state != Capture.Done {
-            c::render_picture_close()
+            r->picture_close()
         }
         p.state = Capture.Watch
         if !result {
@@ -153,7 +152,7 @@ fn (p: mut Picture)->step(hud: []f32, total: f64, rows: []f32, view: c::View, dt
         }
     }
     if phase == PHASE_CHAIN {
-        p->watch(rows, view, false)
+        p->watch(r, rows, view, false)
     }
     if !result {
         return null
@@ -165,24 +164,24 @@ fn (p: mut Picture)->step(hud: []f32, total: f64, rows: []f32, view: c::View, dt
                 return null
             }
             if p.rows.len() == 0 {
-                p->watch(rows, view, true)
+                p->watch(r, rows, view, true)
             }
-            c::render_picture_open(c::PICTURE_W, c::PICTURE_H)
+            r->picture_open()
             p.state = Capture.Open
         }
         Capture.Open => {
-            p->draw(hud, total)
+            p->draw(mut r, world, hud, total)
             p.state = Capture.Drawn
         }
         Capture.Drawn => {
-            let pixels: ?Ptr<u8> = c::render_picture_read()
+            let pixels: ?List<u8> = r->picture_read()
             if pixels != null {
                 p.state = Capture.Read
             }
             return pixels
         }
         Capture.Read => {
-            c::render_picture_close()
+            r->picture_close()
             p.state = Capture.Done
         }
         Capture.Done => {}
@@ -201,7 +200,15 @@ export c fn swarm_picture(
 ) {
     let view: Ptr<c::View> = ptr::cast(camera)
     p.picture.lettering.accent = p.world.accent()
-    let pixels: ?Ptr<u8> = p.picture->step(hud, total, rows, ptr::read(view), dt)
+    let pixels: ?List<u8> = p.picture->step(
+        mut p.renderer,
+        p.world,
+        hud,
+        total,
+        rows,
+        ptr::read(view),
+        dt,
+    )
     if pixels != null {
         c::picture_ready(pixels, p.picture.keeps)
     }

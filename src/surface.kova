@@ -1,0 +1,248 @@
+import c
+import std::math
+import std::ptr
+
+const LEVELS: usize = 7
+const TRAIL_SIZE: i32 = 768
+const LIGHT_SIZE: i32 = 256
+const WAVE_SIZE: i32 = 256
+const GLOSS_SIZE: i32 = 512
+const FLOOR_N: usize = 100
+const PILLARS: i32 = 420
+const DUST: i32 = 500
+
+struct Quality {
+    scale: f32 = 1.0,
+    samples: i32 = 0,
+    mirror: bool = false,
+    tails: bool = true,
+    refract: bool = true,
+}
+
+const QUALITY: [6]Quality = [
+    Quality{ samples: 4, mirror: true, .. },
+    Quality{ samples: 2, mirror: true, .. },
+    Quality{ .. },
+    Quality{ scale: 0.85, refract: false, .. },
+    Quality{ scale: 0.7, tails: false, refract: false, .. },
+    Quality{ scale: 0.5, tails: false, refract: false, .. },
+]
+
+struct Format {
+    internal: u32 = c::GL_RGBA8,
+    channels: u32 = c::GL_RGBA,
+    component: u32 = c::GL_UNSIGNED_BYTE,
+}
+
+const RGBA: Format = Format{ .. }
+const HALF: Format = Format{ internal: c::GL_RGBA16F, component: c::GL_HALF_FLOAT, .. }
+const PACKED: Format = Format{
+    internal: c::GL_R11F_G11F_B10F,
+    channels: c::GL_RGB,
+    component: c::GL_HALF_FLOAT,
+}
+
+struct Target {
+    tex: u32 = 0,
+    fbo: u32 = 0,
+    w: i32 = 0,
+    h: i32 = 0,
+}
+
+#c(thread_bound)
+fn (t: mut Target)->make(w: i32, h: i32, fmt: Format) bool {
+    if t.tex == 0 {
+        c::glGenTextures(1, mut t.tex)
+        c::glGenFramebuffers(1, mut t.fbo)
+    }
+    t.w = math::max(1, w)
+    t.h = math::max(1, h)
+    c::glActiveTexture(c::GL_TEXTURE0)
+    c::glBindTexture(c::GL_TEXTURE_2D, t.tex)
+    c::glTexImage2D(
+        c::GL_TEXTURE_2D,
+        0,
+        i32(fmt.internal),
+        t.w,
+        t.h,
+        0,
+        fmt.channels,
+        fmt.component,
+        null,
+    )
+    c::glTexParameteri(c::GL_TEXTURE_2D, c::GL_TEXTURE_MIN_FILTER, c::GL_LINEAR)
+    c::glTexParameteri(c::GL_TEXTURE_2D, c::GL_TEXTURE_MAG_FILTER, c::GL_LINEAR)
+    c::glTexParameteri(c::GL_TEXTURE_2D, c::GL_TEXTURE_WRAP_S, c::GL_CLAMP_TO_EDGE)
+    c::glTexParameteri(c::GL_TEXTURE_2D, c::GL_TEXTURE_WRAP_T, c::GL_CLAMP_TO_EDGE)
+    c::glBindFramebuffer(c::GL_FRAMEBUFFER, t.fbo)
+    c::glFramebufferTexture2D(
+        c::GL_FRAMEBUFFER,
+        c::GL_COLOR_ATTACHMENT0,
+        c::GL_TEXTURE_2D,
+        t.tex,
+        0,
+    )
+    if c::glCheckFramebufferStatus(c::GL_FRAMEBUFFER) != c::GL_FRAMEBUFFER_COMPLETE {
+        return false
+    }
+    c::glClearColor(0, 0, 0, 0)
+    c::glClear(c::GL_COLOR_BUFFER_BIT)
+    return true
+}
+
+#c(thread_bound)
+fn (t: mut Target)->release() {
+    if t.tex != 0 {
+        c::glDeleteTextures(1, t.tex)
+        c::glDeleteFramebuffers(1, t.fbo)
+        t.* = Target{ .. }
+    }
+}
+
+// Everything whose size depends on the screen. The share picture has its own
+// set so that taking one cannot resize the live scene.
+struct Surface {
+    scene: Target = Target{ .. },
+    out: Target = Target{ .. },
+    hudt: Target = Target{ .. },
+    bloom: [LEVELS]Target,
+    levels: usize = 0,
+    ms_fbo: u32 = 0,
+    ms_col: u32 = 0,
+    ms_dep: u32 = 0,
+    w: i32 = 0,
+    h: i32 = 0,
+    sw: i32 = 0,
+    sh: i32 = 0,
+    quality: i32 = -1,
+    q: Quality = Quality{ .. },
+}
+
+fn Surface.new() Surface {
+    return Surface{ bloom: [LEVELS]Target.filled(Target{ .. }), .. }
+}
+
+#c(thread_bound)
+fn (s: mut Surface)->release_depth() {
+    if s.ms_fbo != 0 {
+        c::glDeleteFramebuffers(1, s.ms_fbo)
+        c::glDeleteRenderbuffers(1, s.ms_col)
+        s.ms_fbo = 0
+    }
+    if s.ms_dep != 0 {
+        c::glDeleteRenderbuffers(1, s.ms_dep)
+        s.ms_dep = 0
+    }
+}
+
+fn (s: mut Surface)->release() {
+    s.scene->release()
+    s.out->release()
+    s.hudt->release()
+    for target in mut s.bloom {
+        target->release()
+    }
+    s->release_depth()
+    s.* = Surface.new()
+}
+
+#c(thread_bound)
+fn (s: mut Surface)->multisample(fmt: Format) bool {
+    let samples: i32 = s.q.samples
+    if samples == 0 {
+        return false
+    }
+    c::glGenFramebuffers(1, mut s.ms_fbo)
+    c::glGenRenderbuffers(1, mut s.ms_col)
+    c::glGenRenderbuffers(1, mut s.ms_dep)
+    c::glBindRenderbuffer(c::GL_RENDERBUFFER, s.ms_col)
+    c::glRenderbufferStorageMultisample(c::GL_RENDERBUFFER, samples, fmt.internal, s.sw, s.sh)
+    c::glBindRenderbuffer(c::GL_RENDERBUFFER, s.ms_dep)
+    c::glRenderbufferStorageMultisample(
+        c::GL_RENDERBUFFER,
+        samples,
+        c::GL_DEPTH_COMPONENT24,
+        s.sw,
+        s.sh,
+    )
+    c::glBindFramebuffer(c::GL_FRAMEBUFFER, s.ms_fbo)
+    c::glFramebufferRenderbuffer(
+        c::GL_FRAMEBUFFER,
+        c::GL_COLOR_ATTACHMENT0,
+        c::GL_RENDERBUFFER,
+        s.ms_col,
+    )
+    c::glFramebufferRenderbuffer(
+        c::GL_FRAMEBUFFER,
+        c::GL_DEPTH_ATTACHMENT,
+        c::GL_RENDERBUFFER,
+        s.ms_dep,
+    )
+    if (
+        c::glCheckFramebufferStatus(c::GL_FRAMEBUFFER) != c::GL_FRAMEBUFFER_COMPLETE
+        || c::glGetError() != c::GL_NO_ERROR
+    ) {
+        s->release_depth()
+        return false
+    }
+    return true
+}
+
+#c(thread_bound)
+fn (s: mut Surface)->resize(width: i32, height: i32, level: i32, fmt: Format) bool {
+    let quality: i32 = math::min(5, math::max(0, level))
+    let w: i32 = math::max(width, 16)
+    let h: i32 = math::max(height, 16)
+    if s.w == w && s.h == h && s.quality == quality {
+        return false
+    }
+    s.quality = quality
+    s.q = QUALITY[usize(quality)]
+    if s.w != w || s.h != h {
+        s.hudt->make(w, h, RGBA)
+        s.out->make(w, h, RGBA)
+    }
+    s.w = w
+    s.h = h
+    s.sw = i32(f32(w) * s.q.scale + 0.5)
+    s.sh = i32(f32(h) * s.q.scale + 0.5)
+    s.scene->make(s.sw, s.sh, fmt)
+    s.levels = 0
+    var bw: i32 = s.sw / 2
+    var bh: i32 = s.sh / 2
+    for target in mut s.bloom {
+        if bw <= 3 || bh <= 3 {
+            break
+        }
+        target->make(bw, bh, fmt)
+        s.levels += 1
+        bw /= 2
+        bh /= 2
+    }
+    s->release_depth()
+    if !s->multisample(fmt) {
+        s.q.samples = 0
+        c::glGenRenderbuffers(1, mut s.ms_dep)
+        c::glBindRenderbuffer(c::GL_RENDERBUFFER, s.ms_dep)
+        c::glRenderbufferStorage(c::GL_RENDERBUFFER, c::GL_DEPTH_COMPONENT24, s.sw, s.sh)
+        c::glBindFramebuffer(c::GL_FRAMEBUFFER, s.scene.fbo)
+        c::glFramebufferRenderbuffer(
+            c::GL_FRAMEBUFFER,
+            c::GL_DEPTH_ATTACHMENT,
+            c::GL_RENDERBUFFER,
+            s.ms_dep,
+        )
+    }
+    return true
+}
+
+#c(thread_bound)
+fn (s: Surface).describe(fmt: Format) String {
+    let gpu: String = ptr::read_string(c::glGetString(c::GL_RENDERER)) ?? "WebGL2"
+    let name: String = caption_for(
+        fmt.internal == c::GL_R11F_G11F_B10F,
+        "R11G11B10F",
+        caption_for(fmt.internal == c::GL_RGBA16F, "RGBA16F", "RGBA8"),
+    )
+    return "${gpu}, ${s.sw}x${s.sh} scene of ${s.w}x${s.h}, ${s.q.samples}x MSAA, ${name}"
+}

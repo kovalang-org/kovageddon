@@ -7,5 +7,5 @@
 // Once per frame. The platform takes ownership of the finished RGBA buffer.
 #include "world.h"
 void swarm_picture(Presentation *p, const float *hud, size_t hud_len, double zen_total, const float *inst, size_t len, const void *v, float dt);
-void picture_ready(unsigned char *pixels, int keeps);
+void picture_ready(const unsigned char *pixels, int keeps);
 #endif

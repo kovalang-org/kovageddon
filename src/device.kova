@@ -1,0 +1,198 @@
+import c
+import std::math
+
+#c(thread_bound)
+fn attribute(index: u32, width: i32, stride: i32, offset: usize) {
+    c::glEnableVertexAttribArray(index)
+    c::glVertexAttribPointer(
+        index,
+        width,
+        c::GL_FLOAT,
+        c::GL_FALSE,
+        stride,
+        c::buffer_offset(offset),
+    )
+}
+
+#c(thread_bound)
+fn instanced() {
+    for i in 3..<6 {
+        c::glEnableVertexAttribArray(u32(i))
+        c::glVertexAttribDivisor(u32(i), 1)
+    }
+}
+
+#c(thread_bound)
+fn array(vbo: u32) u32 {
+    var vao: u32 = 0
+    c::glGenVertexArrays(1, mut vao)
+    c::glBindVertexArray(vao)
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, vbo)
+    return vao
+}
+
+#c(thread_bound)
+fn buffer(data: []f32) u32 {
+    var id: u32 = 0
+    c::glGenBuffers(1, mut id)
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, id)
+    c::buffer_data(c::GL_ARRAY_BUFFER, data.len() * 4, data, c::GL_STATIC_DRAW)
+    return id
+}
+
+struct Backdrop {
+    state: u32 = 12345,
+}
+
+fn (b: mut Backdrop)->next() f32 {
+    b.state = b.state *% 1664525 +% 1013904223
+    return f32(b.state >> 8) / 16777216.0
+}
+
+#c(never_blocks)
+fn backdrop() List<f32> {
+    var vertices = List<f32>.new()
+    var b = Backdrop{ .. }
+    for i in 0..<usize(PILLARS) {
+        let a: f32 = 2.39996 * f32(i) + 0.3 * b->next()
+        var d: f32 = 92.0 + 150.0 * math::sqrt(f32(i) / f32(PILLARS)) + 6.0 * b->next()
+        let w: f32 = 3.0 + 5.0 * b->next() * b->next()
+        if i % 4 == 0 {
+            d = 90.0 * math::sqrt(b->next())
+        }
+        let z: f32
+        if d < 92.0 {
+            z = -50.0 - 20.0 * b->next()
+        } else {
+            z = -6.0 - 34.0 * b->next() - 10.0 * b->next()
+        }
+        vertices->append([d * c::cosf(a), d * c::sinf(a), z, w])
+    }
+    for _ in 0..<usize(DUST) {
+        vertices->append([
+            260.0 * b->next() - 130.0,
+            260.0 * b->next() - 130.0,
+            34.0 * b->next() - 22.0,
+            b->next(),
+        ])
+    }
+    return vertices
+}
+
+// A real mesh, so waves can move the floor.
+#c(thread_bound)
+fn (r: mut Renderer)->floor_mesh() {
+    var points = List<f32>.new()
+    var indices = List<u16>.new()
+    for y in 0..<FLOOR_N {
+        for x in 0..<FLOOR_N {
+            let cx: f32 = 2.0 * f32(x) / f32(FLOOR_N - 1) - 1.0
+            let cy: f32 = 2.0 * f32(y) / f32(FLOOR_N - 1) - 1.0
+            points->append([cx, cy])
+            if x + 1 == FLOOR_N || y + 1 == FLOOR_N || cx * cx + cy * cy > 1.05 {
+                continue
+            }
+            let a: u16 = u16(y * FLOOR_N + x)
+            let b: u16 = a + u16(FLOOR_N)
+            indices->append([a, a + 1, b, b, a + 1, b + 1])
+        }
+    }
+    r.floor_n = i32(indices.len())
+    r.vao_floor = array(buffer(points))
+    attribute(0, 2, 8, 0)
+    var ibo: u32 = 0
+    c::glGenBuffers(1, mut ibo)
+    c::glBindBuffer(c::GL_ELEMENT_ARRAY_BUFFER, ibo)
+    c::buffer_data(c::GL_ELEMENT_ARRAY_BUFFER, indices.len() * 2, indices, c::GL_STATIC_DRAW)
+}
+
+#c(thread_bound)
+fn Renderer.open() Renderer!GraphicsError {
+    let mesh: Mesh = Mesh.build()
+    var r = Renderer{
+        programs: try Programs.load(),
+        mesh: mesh.ranges,
+        screen: Surface.new(),
+        other: Surface.new(),
+        lens: Lens.look(c::View.zero(), 1.0, 1.0, 1.0),
+        waves: [2]Target.filled(Target{ .. }),
+        first: [12]usize.filled(0),
+        seen: [KINDS]usize.filled(0),
+        ribbon: Ribbon{ pos: [TRAIL][2]f32.filled([0.0, 0.0]), .. },
+        marks: [11]u32.filled(0),
+        ..
+    }
+    r.vbo_mesh = buffer(mesh.vertices)
+    r.vbo_quad = buffer([-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0])
+    c::glGenBuffers(1, mut r.vbo_inst)
+    c::glGenBuffers(1, mut r.vbo_halo)
+    c::glGenBuffers(1, mut r.vbo_hud)
+    r.vao_shape = array(r.vbo_mesh)
+    for i in 0..<3 {
+        attribute(u32(i), 3, 36, i * 12)
+    }
+    instanced()
+    r.vao_quad = array(r.vbo_quad)
+    attribute(0, 2, 8, 0)
+    instanced()
+    r.vao_halo = array(r.vbo_halo)
+    attribute(0, 3, 36, 0)
+    attribute(1, 2, 36, 12)
+    attribute(2, 4, 36, 20)
+    r.vao_hud = array(r.vbo_quad)
+    attribute(0, 2, 8, 0)
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_hud)
+    instanced()
+    for i in 0..<3 {
+        attribute(u32(i + 3), 4, 48, i * 16)
+    }
+    r->floor_mesh()
+    r.vbo_back = buffer(backdrop())
+    r.vao_back = array(r.vbo_back)
+    c::glEnableVertexAttribArray(3)
+    c::glVertexAttribDivisor(3, 1)
+    c::glEnableVertexAttribArray(0)
+    var probe = Target{ .. }
+    for fmt in [PACKED, HALF, RGBA] {
+        if probe->make(4, 4, fmt) {
+            r.hdr = fmt
+            break
+        }
+    }
+    probe->release()
+    if r.light_t->make(LIGHT_SIZE, LIGHT_SIZE, HALF) {
+        r.maps = HALF
+        r.wave_at = 0
+        r.wave_kept->make(WAVE_SIZE, WAVE_SIZE, HALF)
+    } else {
+        r.light_t->make(LIGHT_SIZE, LIGHT_SIZE, RGBA)
+    }
+    r.trail_tex->make(TRAIL_SIZE, TRAIL_SIZE, r.maps)
+    for wave in mut r.waves {
+        wave->make(WAVE_SIZE, WAVE_SIZE, r.maps)
+    }
+    r.gloss_b->make(GLOSS_SIZE, GLOSS_SIZE, r.maps)
+    r.gloss_t->make(GLOSS_SIZE, GLOSS_SIZE, r.maps)
+    c::glFramebufferTexture2D(
+        c::GL_FRAMEBUFFER,
+        c::GL_COLOR_ATTACHMENT1,
+        c::GL_TEXTURE_2D,
+        r.gloss_b.tex,
+        0,
+    )
+    let targets: [2]u32 = [c::GL_COLOR_ATTACHMENT0, c::GL_COLOR_ATTACHMENT1]
+    c::glDrawBuffers(2, targets)
+    // Hash fire noise just once.
+    r.noise_t->make(256, 256, RGBA)
+    c::glTexParameteri(c::GL_TEXTURE_2D, c::GL_TEXTURE_WRAP_S, c::GL_REPEAT)
+    c::glTexParameteri(c::GL_TEXTURE_2D, c::GL_TEXTURE_WRAP_T, c::GL_REPEAT)
+    c::glDisable(c::GL_BLEND)
+    c::glDisable(c::GL_DEPTH_TEST)
+    c::glViewport(0, 0, 256, 256)
+    c::glUseProgram(r.programs.noise)
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_inst)
+    c::buffer_data(c::GL_ARRAY_BUFFER, 48, null, c::GL_STREAM_DRAW)
+    r.full_quad()
+    for c::glGetError() != c::GL_NO_ERROR {}
+    return r
+}

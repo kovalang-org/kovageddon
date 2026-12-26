@@ -1,0 +1,219 @@
+import c
+import std::math
+import std::ptr
+
+const TRAIL: usize = 40
+
+struct Ribbon {
+    pos: [TRAIL][2]f32,
+    n: usize = 0,
+    t: f32 = 0.0,
+}
+
+struct Renderer {
+    programs: Programs,
+    mesh: [12]MeshRange,
+    screen: Surface,
+    other: Surface,
+    lens: Lens,
+    u: Uniforms = Uniforms{ .. },
+    vao_shape: u32 = 0,
+    vao_quad: u32 = 0,
+    vao_halo: u32 = 0,
+    vao_hud: u32 = 0,
+    vao_floor: u32 = 0,
+    vao_back: u32 = 0,
+    vbo_mesh: u32 = 0,
+    vbo_quad: u32 = 0,
+    vbo_inst: u32 = 0,
+    vbo_halo: u32 = 0,
+    vbo_hud: u32 = 0,
+    vbo_back: u32 = 0,
+    floor_n: i32 = 0,
+    hdr: Format = RGBA,
+    maps: Format = RGBA,
+    light_t: Target = Target{ .. },
+    trail_tex: Target = Target{ .. },
+    trail_other: Target = Target{ .. },
+    waves: [2]Target,
+    wave_kept: Target = Target{ .. },
+    wave_at: i32 = -1,
+    wave_t: f32 = 0.0,
+    gloss_b: Target = Target{ .. },
+    gloss_t: Target = Target{ .. },
+    noise_t: Target = Target{ .. },
+    sorted: List<f32> = List<f32>.new(),
+    first: [12]usize,
+    seen: [KINDS]usize,
+    ribbon: Ribbon,
+    halos: List<f32> = List<f32>.new(),
+    pack: u32 = 0,
+    fence: c::GLsync = null,
+    polls: i32 = 0,
+    timed: bool = false,
+    marks: [11]u32,
+}
+
+// Group by mesh. The visible instances at the start of each group draw
+// geometry; even the others can contribute to lighting and waves.
+fn (r: mut Renderer)->sort(rows: []f32) {
+    let n: usize = rows.len() / STRIDE
+    if r.sorted.len() < rows.len() || r.sorted.len() == 0 {
+        r.sorted = List<f32>.filled((n + n / 2 + 1024) * STRIDE, 0.0)
+    }
+    r.first = [12]usize.filled(0)
+    for i in 0..<n {
+        let k: usize = usize(rows[i * STRIDE + 5])
+        if k < KINDS {
+            r.first[k + 1] += 1
+        }
+    }
+    for k in 0..<KINDS {
+        r.first[k + 1] += r.first[k]
+    }
+    var front: [12]usize = r.first
+    var back: [12]usize = r.first
+    for i in 0..<n {
+        let row: []f32 = rows[(i * STRIDE)..<((i + 1) * STRIDE)]
+        let k: usize = usize(row[5])
+        if k >= KINDS {
+            continue
+        }
+        let j: usize
+        if r.lens.visible(row) {
+            j = front[k]
+            front[k] += 1
+        } else {
+            back[k + 1] -= 1
+            j = back[k + 1]
+        }
+        r.sorted[(j * STRIDE)..<((j + 1) * STRIDE)] = row
+    }
+    for k in 0..<KINDS {
+        r.seen[k] = front[k] - r.first[k]
+    }
+}
+
+#c(thread_bound)
+fn (r: Renderer).instances(first: usize) {
+    c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_inst)
+    for i in 0..<3 {
+        c::glVertexAttribPointer(
+            u32(i + 3),
+            4,
+            c::GL_FLOAT,
+            c::GL_FALSE,
+            48,
+            c::buffer_offset(first * 48 + i * 16),
+        )
+    }
+}
+
+#c(thread_bound)
+fn (r: Renderer).quads(first: usize, n: usize) {
+    if n == 0 {
+        return
+    }
+    c::glBindVertexArray(r.vao_quad)
+    r.instances(first)
+    c::glDrawArraysInstanced(c::GL_TRIANGLE_STRIP, 0, 4, i32(n))
+}
+
+fn (r: Renderer).draw_quads(a: usize, b: usize) {
+    r.quads(r.first[a], r.first[b + 1] - r.first[a])
+}
+
+fn (r: Renderer).full_quad() {
+    r.quads(0, 1)
+}
+
+fn (r: Renderer).count(k: usize) f32 {
+    return f32(r.first[k + 1] - r.first[k])
+}
+
+#c(thread_bound)
+fn (r: mut Renderer)->common_maps(p: u32, v: c::View) {
+    r.u->texture(p, "u_light", 0, r.light_t.tex)
+    r.u->texture(p, "u_trail", 1, r.trail_tex.tex)
+    r.u->texture(p, "u_wave", 2, r.waves[usize(math::max(0, r.wave_at))].tex)
+    r.u->scalar(p, "u_half", v.arena * 1.12 + 2.0)
+    c::glActiveTexture(c::GL_TEXTURE0)
+}
+
+#c(thread_bound)
+fn (r: mut Renderer)->scene_uniforms(p: u32, v: c::View) {
+    c::glUseProgram(p)
+    c::glUniformMatrix4fv(r.u->loc(p, "u_vp"), 1, c::GL_FALSE, r.lens.vp)
+    r.u->triple(p, "u_eye", r.lens.eye)
+    r.u->scalar(p, "u_time", v.time)
+    r.u->scalar(p, "u_px", r.lens.px_world)
+    r.u->scalar(p, "u_arena", v.arena)
+}
+
+#c(thread_bound)
+fn (r: mut Renderer)->draw_shapes(mirror: bool, v: c::View) {
+    let p: u32 = r.programs.shape
+    r->scene_uniforms(p, v)
+    r->common_maps(p, v)
+    r.u->scalar(p, "u_mirror", choose(mirror, 1.0, 0.0))
+    c::glBindVertexArray(r.vao_shape)
+    for k in 0..<KINDS {
+        let mesh: MeshRange = r.mesh[k]
+        if mesh.count == 0 || r.seen[k] == 0 || (mirror && k == 9) {
+            continue
+        }
+        r.instances(r.first[k])
+        c::glDrawArraysInstanced(c::GL_TRIANGLES, mesh.first, mesh.count, i32(r.seen[k]))
+    }
+}
+
+export c fn swarm_plane(p: Presentation, x: f32, y: f32, out: mut []f32) {
+    out[0..<2] = p.renderer.lens.unproject(x, y)
+}
+
+export c fn swarm_trails(p: mut Presentation) {
+    p.renderer.ribbon.n = 0
+}
+
+#c(thread_bound)
+export c fn swarm_time(p: Presentation, out: mut []f64) {
+    var before: u64 = c::query_result(p.renderer.marks[0])
+    for i in 0..<10 {
+        let after: u64 = c::query_result(p.renderer.marks[i + 1])
+        out[i] = f64(after - before) / 1e6
+        before = after
+    }
+}
+
+#c(thread_bound)
+export c fn swarm_png(p: Presentation, path: Ptr<u8>) {
+    var pixels: List<u8> = p.renderer.screen.pixels(0)
+    c::write_png(mut pixels, path, p.renderer.screen.w, p.renderer.screen.h)
+}
+
+#c(thread_bound)
+export c fn swarm_screen(
+    p: mut Presentation,
+    camera: AnyPtr,
+    w: i32,
+    h: i32,
+    quality: i32,
+    rows: []f32,
+    image: bool,
+    timed: bool,
+) {
+    let view: Ptr<c::View> = ptr::cast(camera)
+    let v: c::View = ptr::read(view)
+    let r: mut Renderer = mut p.renderer
+    r.timed = timed
+    if r.screen->resize(w, h, quality, r.hdr) {
+        let desc: ?ptr::CString = ptr::CString.from(r.screen.describe(r.hdr))
+        if desc != null {
+            c::describe_gpu(desc)
+        }
+    }
+    r.lens = Lens.look(v, f32(w), f32(h), f32(r.screen.sh))
+    var fx: c::FxOut = c::effects_now()
+    r->frame(v, rows, p.ink.strokes, p.world, mut fx, image, false)
+    c::effects_show(fx)
+}

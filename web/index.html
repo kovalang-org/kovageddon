@@ -50,6 +50,7 @@ var args = []; new URLSearchParams(location.search).forEach(function (v, k) {
   else if (['auto', 'title', 'touch', 'pad', 'no-intro', 'fps'].includes(k)) args.push('--' + k);
 });
 function fail(text) { $('load').classList.remove('done'); $('bar').style.display = 'none'; $('msg').textContent = text; }
+window.gameArgs = args;
 var Module = {
   canvas: $('canvas'), gameArgs: args,
   setStatus: function (s) { var m = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(s || ''); if (m) document.querySelector('#bar i').style.width = 100 * m[1] / m[2] + '%'; },
@@ -127,6 +128,6 @@ window.swarmReady = function () { $('load').classList.add('done'); $('canvas').f
   });
 })();
 </script>
-{{{ SCRIPT }}}
+<script type="module" src="app.js"></script>
 </body>
 </html>

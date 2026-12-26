@@ -80,11 +80,21 @@ struct Presentation {
     ink: Ink = Ink{ .. },
     blasts: Blasts,
     picture: Picture,
+    renderer: Renderer,
     world: World = World{ .. },
 }
 
 export c fn swarm_presentation(seed: u32) Presentation {
-    return Presentation{ blasts: Blasts.new(seed), picture: Picture.new(), .. }
+    let graphics: Renderer!GraphicsError = Renderer.open()
+    if graphics.error != null {
+        panic("cannot load shaders")
+    }
+    return Presentation{
+        blasts: Blasts.new(seed),
+        picture: Picture.new(),
+        renderer: own graphics,
+        ..
+    }
 }
 
 export c fn swarm_close(p: own Presentation) {}

@@ -1,0 +1,128 @@
+import c
+
+// The dents are the one part of a frame we can't rebuild from instances.
+#c(thread_bound)
+fn (r: Renderer).keep_waves() {
+    if r.wave_at < 0 {
+        return
+    }
+    c::glBindFramebuffer(c::GL_READ_FRAMEBUFFER, r.waves[usize(r.wave_at)].fbo)
+    c::glBindFramebuffer(c::GL_DRAW_FRAMEBUFFER, r.wave_kept.fbo)
+    c::glDisable(c::GL_SCISSOR_TEST)
+    c::glBlitFramebuffer(
+        0,
+        0,
+        WAVE_SIZE,
+        WAVE_SIZE,
+        0,
+        0,
+        WAVE_SIZE,
+        WAVE_SIZE,
+        c::GL_COLOR_BUFFER_BIT,
+        c::GL_NEAREST,
+    )
+}
+
+fn (r: mut Renderer)->picture_open() {
+    r.trail_other->make(TRAIL_SIZE, TRAIL_SIZE, r.maps)
+    r.other->resize(c::PICTURE_W, c::PICTURE_H, 0, r.hdr)
+}
+
+fn (r: mut Renderer)->swap_surface() {
+    let screen: Surface = r.screen
+    r.screen = r.other
+    r.other = screen
+    let trail: Target = r.trail_tex
+    r.trail_tex = r.trail_other
+    r.trail_other = trail
+    if r.wave_at >= 0 {
+        let i: usize = usize(r.wave_at)
+        let wave: Target = r.waves[i]
+        r.waves[i] = r.wave_kept
+        r.wave_kept = wave
+    }
+}
+
+#c(thread_bound)
+fn (r: mut Renderer)->picture(
+    v: c::View,
+    rows: []f32,
+    hud: []c::HudSeg,
+    world: World,
+    fx: mut c::FxOut,
+) {
+    let ribbon: Ribbon = r.ribbon
+    r.ribbon.n = 0
+    r->swap_surface()
+    r.lens = Lens.look(v, f32(r.screen.w), f32(r.screen.h), f32(r.screen.sh))
+    r->frame(v, rows, hud, world, mut fx, true, true)
+    if i32(c::PAGE) != 0 {
+        c::glGenBuffers(1, mut r.pack)
+        c::glBindBuffer(c::GL_PIXEL_PACK_BUFFER, r.pack)
+        c::buffer_data(
+            c::GL_PIXEL_PACK_BUFFER,
+            usize(r.screen.w * r.screen.h) * 4,
+            null,
+            c::GL_STREAM_READ,
+        )
+        c::glBindFramebuffer(c::GL_FRAMEBUFFER, r.screen.out.fbo)
+        c::glPixelStorei(c::GL_PACK_ALIGNMENT, 1)
+        c::glReadPixels(0, 0, r.screen.w, r.screen.h, c::GL_RGBA, c::GL_UNSIGNED_BYTE, null)
+        c::glBindBuffer(c::GL_PIXEL_PACK_BUFFER, 0)
+        r.fence = c::glFenceSync(c::GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+        r.polls = 0
+        c::glFlush()
+    }
+    r->swap_surface()
+    r.ribbon = ribbon
+}
+
+#c(thread_bound)
+fn (s: Surface).pixels(pack: u32) List<u8> {
+    let row: usize = usize(s.w) * 4
+    let n: usize = row * usize(s.h)
+    var bytes = List<u8>.filled(n, 0)
+    if pack != 0 {
+        c::glBindBuffer(c::GL_PIXEL_PACK_BUFFER, pack)
+        c::web_pack_read(mut bytes, i32(n))
+        c::glBindBuffer(c::GL_PIXEL_PACK_BUFFER, 0)
+    } else {
+        c::glBindFramebuffer(c::GL_FRAMEBUFFER, s.out.fbo)
+        c::glPixelStorei(c::GL_PACK_ALIGNMENT, 1)
+        c::glReadPixels(0, 0, s.w, s.h, c::GL_RGBA, c::GL_UNSIGNED_BYTE, mut bytes)
+        c::glBindFramebuffer(c::GL_FRAMEBUFFER, 0)
+    }
+    var top = List<u8>.new()
+    for y in 0..<usize(s.h) {
+        let end: usize = n - y * row
+        top->append(bytes[(end - row)..<end])
+    }
+    return top
+}
+
+#c(thread_bound)
+fn (r: mut Renderer)->picture_read() ?List<u8> {
+    if (
+        r.fence != null
+        && c::glClientWaitSync(r.fence, 0, 0) == c::GL_TIMEOUT_EXPIRED
+        && r.polls < 120
+    ) {
+        r.polls += 1
+        return null
+    }
+    return r.other.pixels(r.pack)
+}
+
+#c(thread_bound)
+fn (r: mut Renderer)->picture_close() {
+    r.other->release()
+    r.trail_other->release()
+    if r.pack != 0 {
+        c::glDeleteBuffers(1, r.pack)
+        r.pack = 0
+    }
+    if r.fence != null {
+        c::glDeleteSync(r.fence)
+        r.fence = null
+    }
+}

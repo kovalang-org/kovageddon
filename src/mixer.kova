@@ -75,6 +75,7 @@ fn (m: mut Mixer)->open() {
     c::SetAudioStreamBufferSizeDefault(i32(BLOCK))
     let stream: c::AudioStream = c::LoadAudioStream(44100, 32, 2)
     if !c::IsAudioStreamValid(stream) {
+        c::CloseAudioDevice()
         return
     }
     c::PlayAudioStream(stream)

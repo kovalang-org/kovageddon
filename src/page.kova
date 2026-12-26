@@ -32,6 +32,9 @@ pub fn play(io: std::Io) {
             a.away = a.hidden
             a->sound_set()
             a->pause_away()
+            if a.hidden {
+                a.stats()
+            }
         }
         if frame[24] > 0.0 {
             a->keep()
@@ -92,7 +95,7 @@ fn (a: mut App)->page_frame(w: i32, h: i32) {
         ]
         js::phase(info)
     }
-    if a.frames % 5 == 0 || a.frozen {
+    if a.frames % 5 == 0 || a.frozen || ms >= 80.0 {
         a.stats()
     }
     if !stepped {

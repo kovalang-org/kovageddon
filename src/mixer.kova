@@ -1,7 +1,6 @@
 // The same mixer feeds the raylib stream and the offline recorder. Limit
 // voices per kind: 500 deaths in one frame should make a dense crackle.
 import c
-import std::mem
 import std::ptr
 import std::math
 
@@ -91,30 +90,26 @@ fn (a: mut Audio)->open(m: mut Mixer) {
     if !c::IsAudioDeviceReady() {
         return
     }
-    let stream: c::AudioStream = c::LoadAudioStream(44100, 32, 2)
-    if !c::IsAudioStreamValid(stream) {
+    a.stream = c::LoadAudioStream(44100, 32, 2)
+    if !c::IsAudioStreamValid(a.stream) {
         c::CloseAudioDevice()
         return
     }
     // m lives outside App, unmoved and untouched by the game until close.
-    c::audio_bind(stream, ptr::of(mut m), render_audio)
-    a.stream = stream
+    c::audio_bind(a.stream, ptr::of(mut m), render_audio)
     a.live = true
 }
 
 #c(thread_bound)
 fn (a: mut Audio)->start() {
-    let stream: c::AudioStream = mem::replace(mut a.stream, c::AudioStream.zero())
-    c::PlayAudioStream(stream)
+    c::PlayAudioStream(a.stream)
     a.enabled = true
-    a.stream = stream
 }
 
 #c(thread_bound)
 fn (a: mut Audio)->close() {
     if a.live {
-        let stream: c::AudioStream = mem::replace(mut a.stream, c::AudioStream.zero())
-        c::UnloadAudioStream(stream)
+        c::UnloadAudioStream(a.stream)
         c::CloseAudioDevice()
         a.live = false
     }

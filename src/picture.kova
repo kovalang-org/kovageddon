@@ -1,8 +1,10 @@
 // Keep just the winning frame's instances while the chain is running. Render it
 // once with its own camera, spreading the work over the quiet result frames.
-import c
 import std
 import std::math
+
+const PICTURE_W: i32 = 1200
+const PICTURE_H: i32 = 630
 
 const STRIDE: usize = 12
 const FIRE: i32 = 10
@@ -25,13 +27,17 @@ struct Picture {
     y: f32 = 0.0,
     radius: f32 = 0.0,
     rows: List<f32> = List<f32>.new(),
-    view: c::View,
-    effects: c::FxOut,
+    view: View,
+    effects: FxOut,
     lettering: Ink = Ink{ .. },
 }
 
 fn Picture.new() Picture {
-    return Picture{ view: c::View.zero(), effects: c::FxOut.zero(), .. }
+    return Picture{
+        view: View{ .. },
+        effects: FxOut{ hit: [96]f32.filled(0.0), shock: [16]f32.filled(0.0), .. },
+        ..
+    }
 }
 
 fn brightness(row: []f32) f32 {
@@ -39,7 +45,7 @@ fn brightness(row: []f32) f32 {
 }
 
 // Prefer lots of fire, with much of the swarm still around it.
-fn (p: mut Picture)->watch(r: Renderer, fx: c::FxOut, rows: []f32, view: c::View, fallback: bool) {
+fn (p: mut Picture)->watch(r: Renderer, fx: FxOut, rows: []f32, view: View, fallback: bool) {
     let count: usize = rows.len() / STRIDE
     var weight: f32 = 0.0
     var x: f32 = 0.0
@@ -104,11 +110,11 @@ fn (p: mut Picture)->watch(r: Renderer, fx: c::FxOut, rows: []f32, view: c::View
 
 fn (p: mut Picture)->draw(r: mut Renderer, world: World, hud: []f32, total: f64) {
     p.lettering.strokes->keep_first(0)
-    p.lettering->hud_picture(c::PICTURE_W, c::PICTURE_H, hud, total)
+    p.lettering->hud_picture(PICTURE_W, PICTURE_H, hud, total)
     let tall: f32 = math::min(math::max(p.radius * 5.0, 40.0), 80.0)
-    var v: c::View = p.view
+    var v: View = p.view
     v.zoom = 44.0 / tall
-    v.cam_x = p.x - 0.19 * tall * c::PICTURE_W / c::PICTURE_H
+    v.cam_x = p.x - 0.19 * tall * f32(PICTURE_W) / f32(PICTURE_H)
     v.cam_y = p.y + 0.03 * tall
     v.shake = 0.0
     v.dt = 0.0
@@ -124,14 +130,14 @@ fn (p: mut Picture)->draw(r: mut Renderer, world: World, hud: []f32, total: f64)
 fn (p: mut Picture)->step(
     r: mut Renderer,
     world: World,
-    fx: c::FxOut,
+    fx: FxOut,
     hud: []f32,
     total: f64,
     rows: []f32,
-    view: c::View,
+    view: View,
     dt: f32,
 ) ?List<u8> {
-    let phase: u32 = u32(hud[0])
+    let phase: u32 = u32(hud[HUD_PHASE])
     let result: bool = phase == PHASE_FAILED || phase == PHASE_CLEARED || phase == PHASE_FINISHED
     if phase != p.phase {
         p.phase = phase

@@ -5,7 +5,6 @@
 //   report bench                   step times by stage, needs a release build
 import std
 import std::math
-import std::ptr
 import std::random
 import std::stdout
 import std::time
@@ -32,16 +31,16 @@ fn main(args: []String, io: std::Io) !std::IoError {
 }
 
 fn read_hud(g: swarm::Game, hud: mut []f32) {
-    swarm::swarm_hud(g, ptr::of(mut hud[0]), u64(HUD))
+    g.hud(mut hud)
 }
 
 fn run(stage: u32, seed: u32, io: std::Io) !std::IoError {
-    var g: swarm::Game = swarm::swarm_new(u64(seed))
-    swarm::swarm_start_stage(mut g, stage)
+    var g: swarm::Game = swarm::Game.new(u64(seed))
+    g->start_stage(stage)
     var hud = List<f32>.filled(HUD, 0.0)
     try stdout::print("t,phase,awake,tight,health,percent,scale,danger,x,y\n", io)
     for frame in 0..<4000 {
-        swarm::swarm_frame(mut g, FRAME, 0.0, 0.0, 0.0, 0.0, 8)
+        g->frame(FRAME, 0.0, 0.0, 0.0, 0.0, 8)
         read_hud(g, mut hud)
         if frame % 60 == 59 || hud[0] == 2.0 || hud[0] >= 4.0 {
             let s: swarm::Shape = g.shape()
@@ -143,8 +142,8 @@ fn Hands.new(late: usize, shaky: f64, from: f64, limit: f64, seed: u64) Hands {
 
 // One stage from its start to its result.
 fn play(way: usize, stage: u32, seed: u64, hud: mut []f32) Outcome {
-    var g: swarm::Game = swarm::swarm_new(seed)
-    swarm::swarm_start_stage(mut g, stage)
+    var g: swarm::Game = swarm::Game.new(seed)
+    g->start_stage(stage)
     var used: f64 = 0.0
     var chain: f64 = 0.0
     var health: f64 = 0.0
@@ -194,7 +193,7 @@ fn play(way: usize, stage: u32, seed: u64, hud: mut []f32) Outcome {
             x = f32(math::cos(t * turn))
             y = f32(math::sin(t * turn))
         }
-        swarm::swarm_frame(mut g, FRAME, x, y, 0.0, 0.0, buttons)
+        g->frame(FRAME, x, y, 0.0, 0.0, buttons)
     }
     return Outcome{ percent: f64(hud[21]), used: used, chain: chain, health: health }
 }
@@ -234,8 +233,8 @@ fn bench(io: std::Io) !std::IoError {
         var draw: f64 = 0.0
         var most: u64 = 0
         for seed in 1..=u64(2) {
-            var g: swarm::Game = swarm::swarm_new(seed)
-            swarm::swarm_start_stage(mut g, stage)
+            var g: swarm::Game = swarm::Game.new(seed)
+            g->start_stage(stage)
             for _ in 0..<8000 {
                 read_hud(g, mut hud)
                 if hud[0] == 2.0 || hud[0] >= 4.0 {
@@ -243,9 +242,9 @@ fn bench(io: std::Io) !std::IoError {
                 }
                 let before: f32 = hud[11]
                 let a: std::Instant = time::monotonic(io)
-                swarm::swarm_frame(mut g, FRAME, 0.0, 0.0, 0.0, 0.0, 8)
+                g->frame(FRAME, 0.0, 0.0, 0.0, 0.0, 8)
                 let b: std::Instant = time::monotonic(io)
-                let n: u64 = swarm::swarm_instances(g, ptr::of(mut out[0]), u64(ROOM))
+                let n: u64 = u64(g.instances(mut out))
                 let c: std::Instant = time::monotonic(io)
                 draw += f64((c - b) / 1ns) / 1e6
                 most = math::max(most, n / 10)

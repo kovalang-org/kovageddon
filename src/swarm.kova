@@ -1,11 +1,10 @@
-// The Swarm simulation: a fixed 60 Hz world behind the C boundary of platform/swarm_api.h.
+// The Swarm simulation: a fixed 60 Hz world shared by the game and the replay tools.
 //
 // Time is counted in whole microseconds and every step costs a whole number of them, so how the
 // platform cuts time into frames doesn't change what happens; only when inputs arrive does.
 // Everything lives in `Game`. A step allocates nothing.
 
 import std::math
-import std::ptr
 
 const STEP: f32 = 1.0 / 60.0
 const STEP_MICROS: f32 = 16667.0
@@ -148,7 +147,7 @@ pub struct Game {
     events: List<Event>,
 }
 
-pub export c fn swarm_new(seed: u64) Game {
+pub fn Game.new(seed: u64) Game {
     var g = Game{
         seed: seed,
         demo: true,
@@ -198,16 +197,14 @@ pub export c fn swarm_new(seed: u64) Game {
     return g
 }
 
-pub export c fn swarm_free(g: own ?Game) {}
-
 // Goes straight to a stage, 1 to 8, as START would from the one before.
-pub export c fn swarm_start_stage(g: mut Game, stage: u32) {
+pub fn (g: mut Game)->start_stage(stage: u32) {
     g->begin(math::clamp(stage, 1, STAGES), false)
     g->announce(true)
 }
 
 // Back to the title and its demonstration, from anywhere.
-pub export c fn swarm_title(g: mut Game) {
+pub fn (g: mut Game)->title() {
     g->begin(DEMO_FIRST, true)
 }
 
@@ -328,8 +325,7 @@ fn finite(v: f32) f32 {
     return 0.0
 }
 
-pub export c fn swarm_frame(
-    g: mut Game,
+pub fn (g: mut Game)->frame(
     dt: f32,
     move_x: f32,
     move_y: f32,
@@ -365,23 +361,16 @@ pub export c fn swarm_frame(
 }
 
 // Copies out as many whole rows as fit.
-fn put(out: Ptr<f32>, at: u64, row: []f32) {
-    ptr::copy(ptr::add(out, usize(at)), row)
-}
-
-pub export c fn swarm_events(g: mut Game, out: ?Ptr<f32>, out_len: u64) u64 {
-    if out == null {
-        return 0
-    }
-    var n: u64 = 0
+pub fn (g: mut Game)->drain_events(out: mut []f32) usize {
+    var n: usize = 0
     for e in g.events {
-        if out_len - n < 4 {
+        if out.len() - n < 4 {
             break
         }
-        put(out, n, [e.kind, e.x, e.y, e.strength])
+        out[n..<(n + 4)] = [e.kind, e.x, e.y, e.strength]
         n += 4
     }
     // What didn't fit waits for the next call.
-    g.events->drop_first(usize(n / 4))
+    g.events->drop_first(n / 4)
     return n
 }

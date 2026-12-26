@@ -14,7 +14,7 @@ struct Lens {
 }
 
 #c(never_blocks)
-fn Lens.look(v: c::View, w: f32, h: f32, sh: f32) Lens {
+fn Lens.look(v: View, w: f32, h: f32, sh: f32) Lens {
     let pitch: f32 = choose(v.pitch > 0.0, v.pitch, 57.0) * PI_F / 180.0
     let aspect: f32 = w / h
     let zoom: f32 = choose(v.zoom > 0.05, v.zoom, 1.0)

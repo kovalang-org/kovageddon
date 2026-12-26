@@ -101,7 +101,7 @@ fn (ink: mut Ink)->guide_draw(
     time: f32,
 ) {
     ink.guide = Guide.at(time)
-    if device == c::DEVICE_TOUCH {
+    if device == DEVICE_TOUCH {
         let line: f32 = math::max(math::min(w, h) * 0.0042, 0.8)
         ink->phone(
             cx,
@@ -118,7 +118,7 @@ fn (ink: mut Ink)->guide_draw(
     let y: f32 = top + (h - height) * 0.5
     let line: f32 = math::max(height * 0.0062, 0.8)
     let size: f32 = math::max(height * 0.066, 7.0)
-    if device == c::DEVICE_PAD {
+    if device == DEVICE_PAD {
         ink->pad(cx, y, height, line, size)
     } else {
         ink->mouse(cx, y, w, height, line, size)

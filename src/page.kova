@@ -9,7 +9,7 @@ pub fn play(io: std::Io) {
     opts.open_window()
     var a: App = App.new(own opts)
     if js::reduced() {
-        a.off = c::OFF_SHAKE
+        a.off = OFF_SHAKE
     }
     a->save()
     a->sound_set()
@@ -74,8 +74,8 @@ fn (a: mut App)->page_frame(w: i32, h: i32) {
     a.cpu_ms += (now_ms() - t - a.cpu_ms) * 0.05
     a.frame_ms += (ms - a.frame_ms) * 0.05
     a.frames += 1
-    let b: c::HudBox = pause_button(w, h, a.web[21], a.web[22])
-    let corner: bool = swarm_corner_shown(a.phase, a.zen(), a.intro > 0.0, a.paused)
+    let b: HudBox = pause_button(w, h, a.web[21], a.web[22])
+    let corner: bool = corner_shown(a.phase, a.zen(), a.intro > 0.0, a.paused)
     a.web[17] = b.x + b.w * 0.5
     a.web[18] = b.y + b.h * 0.5
     a.web[19] = choose(corner, b.w * 0.66, 0.0)
@@ -83,10 +83,10 @@ fn (a: mut App)->page_frame(w: i32, h: i32) {
         a.shown = a.phase
         let info: [7]f64 = [
             f64(a.phase),
-            f64(a.hud[9]),
-            f64(a.hud[21]),
+            f64(a.hud[HUD_WAVE]),
+            f64(a.hud[HUD_PERCENT]),
             f64(flag(a.zen())),
-            f64(a.hud[29]),
+            f64(a.hud[HUD_AVERAGE]),
             a.zen_total,
             a.zen_best,
         ]
@@ -110,31 +110,31 @@ fn (a: App).stats() {
         f64(a.draw_n),
         f64(a.time),
         f64(a.phase),
-        f64(a.hud[9]),
-        f64(a.hud[21]),
+        f64(a.hud[HUD_WAVE]),
+        f64(a.hud[HUD_PERCENT]),
         f64(flag(a.frozen)),
         f64(a.quality),
         f64(a.ship_x),
         f64(a.ship_y),
         f64(a.intro),
-        f64(a.hud[23]),
-        f64(a.hud[6]),
-        f64(a.hud[12]),
+        f64(a.hud[HUD_TIME_LEFT]),
+        f64(a.hud[HUD_CHARGE]),
+        f64(a.hud[HUD_DASH]),
         f64(a.device),
         f64(flag(a.zen())),
-        f64(a.hud[25]),
+        f64(a.hud[HUD_ZEN_KILLS]),
         a.zen_total,
         a.zen_best,
-        f64(a.hud[27]),
-        f64(a.hud[28]),
-        f64(a.hud[29]),
-        f64(a.hud[30]),
+        f64(a.hud[HUD_PALETTE]),
+        f64(a.hud[HUD_STYLE]),
+        f64(a.hud[HUD_AVERAGE]),
+        f64(a.hud[HUD_NEXT_IN]),
         f64(a.choice),
-        f64(a.hud[31]),
-        f64(a.hud[7]),
+        f64(a.hud[HUD_SWARM]),
+        f64(a.hud[HUD_HEALTH]),
         f64(flag(a.paused)),
         f64(a.pick),
         f64(a.off),
     ]
-    js::stats("${swarm_hash(a.game):016x}", a.description, data)
+    js::stats("${a.game.world_hash():016x}", a.description, data)
 }

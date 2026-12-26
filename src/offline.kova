@@ -33,9 +33,9 @@ fn (a: mut App)->result_picture(pixels: []u8) {
     if a.opts.result == "" || (a.opts.at.len() > 0 && a.time < a.opts.at[0]) {
         return
     }
-    png(a.opts.result, pixels, c::PICTURE_W, c::PICTURE_H)
+    png(a.opts.result, pixels, PICTURE_W, PICTURE_H)
     say(
-        "${a.opts.result}  t=${a.time:.2} phase ${a.phase} stage ${a.hud[9]:.0} percent ${a.hud[21]:.1} chain ${a.hud[3]:.0} palette ${a.hud[27]:.0} kept ${a.show.picture.keeps} times",
+        "${a.opts.result}  t=${a.time:.2} phase ${a.phase} stage ${a.hud[HUD_WAVE]:.0} percent ${a.hud[HUD_PERCENT]:.1} chain ${a.hud[HUD_CHAIN]:.0} palette ${a.hud[HUD_PALETTE]:.0} kept ${a.show.picture.keeps} times",
     )
     a.opts.result = ""
 }
@@ -48,7 +48,7 @@ fn (a: App).shot(at: f32) {
     }
     png(path, a.show.renderer.screen.pixels(0), a.opts.w, a.opts.h)
     say(
-        "${path}  t=${at:.2} phase ${a.phase} stage ${a.hud[9]:.0} enemies ${a.hud[10]:.0} percent ${a.hud[21]:.1} palette ${a.hud[27]:.0} style ${a.hud[28]:.0} drawn ${a.draw_n} hash ${swarm_hash(a.game):016x}",
+        "${path}  t=${at:.2} phase ${a.phase} stage ${a.hud[HUD_WAVE]:.0} enemies ${a.hud[HUD_ENEMIES]:.0} percent ${a.hud[HUD_PERCENT]:.1} palette ${a.hud[HUD_PALETTE]:.0} style ${a.hud[HUD_STYLE]:.0} drawn ${a.draw_n} hash ${a.game.world_hash():016x}",
     )
 }
 
@@ -80,7 +80,7 @@ fn (a: mut App)->record() {
         }
     }
     let name: ?ptr::CString = ptr::CString.from(a.opts.wav.clone())
-    var wav: c::FILE_PTR = null
+    var wav: ?Ptr<c::FILE> = null
     if a.opts.wav != "" && name != null {
         wav = c::fopen(name, "wb")
     }

@@ -1,8 +1,15 @@
 import c
 import std::math
 
-fn stage_times(zen: bool) c::IntroTimes {
-    var t: c::IntroTimes = c::IntroTimes.zero()
+struct IntroTimes {
+    all: f32 = 0.0,
+    count: f32 = 0.0,
+    counted: f32 = 0.0,
+    push: f32 = 0.0,
+}
+
+fn stage_times(zen: bool) IntroTimes {
+    var t: IntroTimes = IntroTimes{ .. }
     t.all = choose(zen, 1.35, 3.40)
     t.count = choose(zen, 0.06, 0.30)
     t.counted = choose(zen, 0.62, 1.25)

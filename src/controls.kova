@@ -2,6 +2,13 @@ import js
 import c
 import std::math
 
+const DEVICE_COMPUTER: i32 = 0
+const DEVICE_TOUCH: i32 = 1
+const DEVICE_PAD: i32 = 2
+const OFF_MUSIC: i32 = 1
+const OFF_SOUND: i32 = 2
+const OFF_SHAKE: i32 = 4
+
 struct Controls {
     mx: f32 = 0.0,
     my: f32 = 0.0,
@@ -20,8 +27,8 @@ struct Controls {
 #c(never_blocks)
 fn (a: mut App)->sound_set() {
     a.audio.mute = a.muted || a.hidden
-    a.audio.music = (a.off & c::OFF_MUSIC) == 0
-    a.audio.sound = (a.off & c::OFF_SOUND) == 0
+    a.audio.music = (a.off & OFF_MUSIC) == 0
+    a.audio.sound = (a.off & OFF_SOUND) == 0
 }
 
 #c(never_blocks)
@@ -71,7 +78,7 @@ fn (a: mut App)->pause_away() {
 fn (a: mut App)->leave() {
     a->keep()
     a.choice = flag(a.zen())
-    swarm_title(mut a.game)
+    a.game->title()
     a->metrics()
     a.breath = 0.0
     a.intro = 0.0
@@ -86,7 +93,7 @@ fn (a: mut App)->leave() {
     a.audio->play(SND_TICK, 0.5, 0.7, 0, 0)
 }
 
-fn hit_box(b: c::HudBox, x: f32, y: f32) bool {
+fn (b: HudBox).contains(x: f32, y: f32) bool {
     return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h
 }
 
@@ -162,7 +169,7 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
             && key != c::KEY_F11
         ) {
             input.press = true
-            a.device = c::DEVICE_COMPUTER
+            a.device = DEVICE_COMPUTER
         }
     }
     if c::IsKeyPressed(c::KEY_F) {
@@ -185,14 +192,14 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
         ) {
             if c::IsGamepadButtonPressed(p, i32(b)) {
                 input.press = true
-                a.device = c::DEVICE_PAD
+                a.device = DEVICE_PAD
             }
         }
         let sx: f32 = c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_LEFT_X)
         let sy: f32 = -c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_LEFT_Y)
         let l: f32 = math::sqrt(sx * sx + sy * sy)
         if l > 0.18 {
-            a.device = c::DEVICE_PAD
+            a.device = DEVICE_PAD
             let k: f32 = clamp01((l - 0.18) / 0.77) / l
             input.mx += sx * k
             input.my += sy * k
@@ -235,12 +242,12 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
         if dx != 0 {
             dy = 0
         }
-        let item: i32 = swarm_choice_step(a.view_w, a.view_h, a.paused, a.selection(), dx, dy)
+        let item: i32 = choice_step(a.view_w, a.view_h, a.paused, a.selection(), dx, dy)
         a->select_item(item)
     }
     a.nav = nav
-    if !pads && a.device == c::DEVICE_PAD {
-        a.device = c::DEVICE_COMPUTER
+    if !pads && a.device == DEVICE_PAD {
+        a.device = DEVICE_COMPUTER
     }
 }
 
@@ -282,16 +289,16 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
             || c::IsMouseButtonPressed(c::MOUSE_BUTTON_RIGHT)
         )
         if input.tap {
-            a.device = c::DEVICE_COMPUTER
+            a.device = DEVICE_COMPUTER
         }
     }
     // Only a short click pauses. Holding in the corner still charges.
-    let corner: c::HudBox = pause_button(a.view_w, a.view_h, a.web[21], a.web[22])
+    let corner: HudBox = pause_button(a.view_w, a.view_h, a.web[21], a.web[22])
     let over: bool = (
-        swarm_corner_shown(i32(a.hud[HUD_PHASE]), a.zen(), a.intro > 0.0, a.paused)
-        && hit_box(corner, x, y)
+        corner_shown(i32(a.hud[HUD_PHASE]), a.zen(), a.intro > 0.0, a.paused)
+        && corner.contains(x, y)
     )
-    if input.tap && over && hit_box(corner, tx, ty) {
+    if input.tap && over && corner.contains(tx, ty) {
         input.tap = false
         a.corner_t = 0.0001
     }
@@ -308,18 +315,18 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
     let moved: f32 = math::abs(x - a.mouse_x) + math::abs(y - a.mouse_y)
     var hand: bool = over
     if title || a.paused {
-        let boxes: [5]c::HudBox = menu_buttons(a.view_w, a.view_h, a.paused)
+        let boxes: [5]HudBox = menu_buttons(a.view_w, a.view_h, a.paused)
         for j in 0..<boxes.len() {
             if !a.paused && j >= 2 {
                 break
             }
-            if hit_box(boxes[j], x, y) {
+            if boxes[j].contains(x, y) {
                 hand = true
                 if mouse && a.mouse_any && moved > 0.0 {
                     a->select_item(i32(j))
                 }
             }
-            if input.tap && hit_box(boxes[j], tx, ty) {
+            if input.tap && boxes[j].contains(tx, ty) {
                 a->select_item(i32(j))
                 input.go = true
             }
@@ -345,8 +352,8 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
     if mouse {
         if a.mouse_any && moved > 2.0 {
             a.mouse = true
-            if a.device == c::DEVICE_PAD {
-                a.device = c::DEVICE_COMPUTER
+            if a.device == DEVICE_PAD {
+                a.device = DEVICE_COMPUTER
             }
             a.key_x = 0.0
             a.key_y = 0.0

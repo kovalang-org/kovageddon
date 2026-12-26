@@ -131,7 +131,7 @@ fn (r: Renderer).count(k: usize) f32 {
 }
 
 #c(thread_bound)
-fn (r: mut Renderer)->common_maps(p: u32, v: c::View) {
+fn (r: mut Renderer)->common_maps(p: u32, v: View) {
     r.u->texture(p, "u_light", 0, r.light_t.tex)
     r.u->texture(p, "u_trail", 1, r.trail_tex.tex)
     r.u->texture(p, "u_wave", 2, r.waves[usize(math::max(0, r.wave_at))].tex)
@@ -140,7 +140,7 @@ fn (r: mut Renderer)->common_maps(p: u32, v: c::View) {
 }
 
 #c(thread_bound)
-fn (r: mut Renderer)->scene_uniforms(p: u32, v: c::View) {
+fn (r: mut Renderer)->scene_uniforms(p: u32, v: View) {
     c::glUseProgram(p)
     c::glUniformMatrix4fv(r.u->loc(p, "u_vp"), 1, c::GL_FALSE, r.lens.vp)
     r.u->triple(p, "u_eye", r.lens.eye)
@@ -150,7 +150,7 @@ fn (r: mut Renderer)->scene_uniforms(p: u32, v: c::View) {
 }
 
 #c(thread_bound)
-fn (r: mut Renderer)->draw_shapes(mirror: bool, v: c::View) {
+fn (r: mut Renderer)->draw_shapes(mirror: bool, v: View) {
     let p: u32 = r.programs.shape
     r->scene_uniforms(p, v)
     r->common_maps(p, v)

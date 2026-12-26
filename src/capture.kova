@@ -26,7 +26,7 @@ fn (r: Renderer).keep_waves() {
 
 fn (r: mut Renderer)->picture_open() {
     r.trail_other->make(TRAIL_SIZE, TRAIL_SIZE, r.maps)
-    r.other->resize(c::PICTURE_W, c::PICTURE_H, 0, r.hdr)
+    r.other->resize(PICTURE_W, PICTURE_H, 0, r.hdr)
 }
 
 fn (r: mut Renderer)->swap_surface() {
@@ -45,13 +45,7 @@ fn (r: mut Renderer)->swap_surface() {
 }
 
 #c(thread_bound)
-fn (r: mut Renderer)->picture(
-    v: c::View,
-    rows: []f32,
-    hud: []c::HudSeg,
-    world: World,
-    fx: mut c::FxOut,
-) {
+fn (r: mut Renderer)->picture(v: View, rows: []f32, hud: []c::HudSeg, world: World, fx: mut FxOut) {
     let ribbon: Ribbon = r.ribbon
     r.ribbon.n = 0
     r->swap_surface()

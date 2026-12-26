@@ -2,6 +2,8 @@
 import c
 import std::math
 
+const HUD_MAX_SEGS: usize = 6000
+
 const CYAN: Tint = Tint{ r: 0.35, g: 0.92, b: 1.0 }
 const WHITE: Tint = Tint{ r: 0.93, g: 0.97, b: 1.0 }
 const DIM: Tint = Tint{ r: 0.50, g: 0.62, b: 0.78 }
@@ -62,7 +64,7 @@ fn (ink: mut Ink)->seg(
     colour: Tint,
     alpha: f32,
 ) {
-    if ink.strokes.len() >= c::HUD_MAX_SEGS || alpha <= 0.003 {
+    if ink.strokes.len() >= HUD_MAX_SEGS || alpha <= 0.003 {
         return
     }
     var stroke = c::HudSeg.zero()

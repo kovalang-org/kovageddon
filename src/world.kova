@@ -84,7 +84,7 @@ struct Presentation {
     world: World = World{ .. },
 }
 
-fn swarm_presentation(seed: u32) Presentation {
+fn Presentation.new(seed: u32) Presentation {
     let graphics: Renderer!GraphicsError = Renderer.open()
     if graphics.error != null {
         panic("cannot load shaders")

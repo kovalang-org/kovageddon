@@ -67,7 +67,7 @@ fn (trail: mut Ribbon)->stroke(out: mut List<f32>, p: []f32, dt: f32) {
 }
 
 #c(thread_bound)
-fn (r: mut Renderer)->draw_halos(v: c::View) {
+fn (r: mut Renderer)->draw_halos(v: View) {
     r.halos->keep_first(0)
     for i in r.first[0]..<r.first[1] {
         let p: []f32 = r.sorted[(i * STRIDE)..<((i + 1) * STRIDE)]

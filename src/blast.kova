@@ -3,6 +3,21 @@
 import c
 import std::math
 
+const FX_HITS: usize = 24
+
+// Dents in the floor and refracting fronts, each x, y, radius, strength.
+struct FxOut {
+    hit: [96]f32,
+    shock: [16]f32,
+    hits: i32 = 0,
+    shocks: i32 = 0,
+    kills: i32 = 0,
+    punch: f32 = 0.0,
+    hurt: f32 = 0.0,
+    drain: f32 = 0.0,
+    burst: f32 = 0.0,
+}
+
 const MAX_SHARDS: usize = 3000
 const MAX_EMBERS: usize = 3500
 const MAX_FLAMES: usize = 900
@@ -128,14 +143,14 @@ struct Blasts {
     fronts: List<Front> = List<Front>.new(),
     previous: List<Motion> = List<Motion>.new(),
     grid: List<[4]f32>,
-    output: c::FxOut,
+    output: FxOut,
 }
 
 fn Blasts.new(seed: u32) Blasts {
     return Blasts{
         random: Scatter{ state: (seed *% 2654435761) | 1 },
         grid: List<[4]f32>.filled(64 * 64, [4]f32.filled(0.0)),
-        output: c::FxOut.zero(),
+        output: FxOut{ hit: [96]f32.filled(0.0), shock: [16]f32.filled(0.0), .. },
         ..
     }
 }
@@ -277,7 +292,7 @@ fn (b: mut Blasts)->dent(x: f32, y: f32, radius: f32, strength: f32) {
             return
         }
     }
-    if n < c::FX_HITS {
+    if n < FX_HITS {
         b.output.hit[n * 4] = x
         b.output.hit[n * 4 + 1] = y
         b.output.hit[n * 4 + 2] = radius

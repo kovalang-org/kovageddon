@@ -50,8 +50,8 @@ fn Options.parse(args: []String) ?Options {
             "--card" => o.card = true
             "--perf" => o.perf = true
             "--fps" => o.fps = true
-            "--touch" => o.device = c::DEVICE_TOUCH
-            "--pad" => o.device = c::DEVICE_PAD
+            "--touch" => o.device = DEVICE_TOUCH
+            "--pad" => o.device = DEVICE_PAD
             _ => {
                 if i == args.len() {
                     return null

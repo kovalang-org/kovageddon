@@ -114,7 +114,7 @@ fn Renderer.open() Renderer!GraphicsError {
         mesh: mesh.ranges,
         screen: Surface.new(),
         other: Surface.new(),
-        lens: Lens.look(c::View.zero(), 1.0, 1.0, 1.0),
+        lens: Lens.look(View{ .. }, 1.0, 1.0, 1.0),
         waves: [2]Target.filled(Target{ .. }),
         first: [12]usize.filled(0),
         seen: [KINDS]usize.filled(0),

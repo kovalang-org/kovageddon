@@ -2,10 +2,30 @@ import js
 import c
 import std::math
 
+struct View {
+    cam_x: f32 = 0.0,
+    cam_y: f32 = 0.0,
+    zoom: f32 = 0.0,
+    arena: f32 = 0.0,
+    pitch: f32 = 0.0,
+    shake: f32 = 0.0,
+    time: f32 = 0.0,
+    dt: f32 = 0.0,
+    flash: f32 = 0.0,
+    ca: f32 = 0.0,
+    dim: f32 = 0.0,
+    hurt: f32 = 0.0,
+    drain: f32 = 0.0,
+    danger: f32 = 0.0,
+    player_x: f32 = 0.0,
+    player_y: f32 = 0.0,
+    player_on: bool = false,
+}
+
 // During the intro, drift in from a view of the entire disc. On short
 // portrait screens the camera also lifts to clear the words below it.
 #c(never_blocks)
-fn (a: mut App)->wide_view(v: mut c::View, zoom: f32, w: f32, h: f32) {
+fn (a: mut App)->wide_view(v: mut View, zoom: f32, w: f32, h: f32) {
     let t: f32 = a.times.all - a.intro
     let k: f32 = clamp01((t - a.times.push) / (a.times.all - a.times.push))
     if a.intro > 0.0 {
@@ -19,7 +39,7 @@ fn (a: mut App)->wide_view(v: mut c::View, zoom: f32, w: f32, h: f32) {
     if upright {
         size = math::max(
             math::max(2.15, 2.22 / aspect),
-            2.03 * hu / (hu - c::INTRO_TOP - c::INTRO_BELOW - 23.0),
+            2.03 * hu / (hu - INTRO_TOP - INTRO_BELOW - 23.0),
         )
     }
     let all: f32 = v.arena * size
@@ -31,7 +51,7 @@ fn (a: mut App)->wide_view(v: mut c::View, zoom: f32, w: f32, h: f32) {
         v.cam_y -= (
             math::max(
                 0.0,
-                0.515 + 1.015 / size - (math::min(hu * 0.5 + 42.0, hu - c::INTRO_BELOW) - 2.0) / hu,
+                0.515 + 1.015 / size - (math::min(hu * 0.5 + 42.0, hu - INTRO_BELOW) - 2.0) / hu,
             )
             * all
             * amount
@@ -40,16 +60,16 @@ fn (a: mut App)->wide_view(v: mut c::View, zoom: f32, w: f32, h: f32) {
 }
 
 #c(never_blocks)
-fn (a: mut App)->view(w: i32, h: i32, dt: f32) c::View {
-    var v = c::View.zero()
+fn (a: mut App)->view(w: i32, h: i32, dt: f32) View {
+    var v = View{ .. }
     let phase: u32 = u32(a.hud[HUD_PHASE])
     let res: bool = phase == PHASE_FAILED || phase == PHASE_CLEARED || phase == PHASE_FINISHED
     let bench: bool = a.opts.bench > 0
     let zoom: f32 = choose(bench, 0.42, a.hud[HUD_CAM_ZOOM])
-    let jolt: f32 = choose((a.off & c::OFF_SHAKE) != 0, 0.0, 1.0)
+    let jolt: f32 = choose((a.off & OFF_SHAKE) != 0, 0.0, 1.0)
     let to: f32 = choose(phase == PHASE_TITLE, 0.62, choose(a.paused, 0.35, choose(res, 0.50, 1.0)))
     a.dim += (to - a.dim) * (1.0 - c::expf(-dt * 4.0))
-    let fx: c::FxOut = a.show.blasts.output
+    let fx: FxOut = a.show.blasts.output
     v.cam_x = choose(bench, 0.0, a.hud[HUD_CAM_X])
     v.cam_y = choose(bench, 0.0, a.hud[HUD_CAM_Y])
     v.zoom = zoom * (1.0 + jolt * (0.085 * fx.punch - choose(a.breath > 0.0, 0.02, 0.0)))
@@ -95,34 +115,33 @@ fn (a: mut App)->view(w: i32, h: i32, dt: f32) c::View {
 
 #c(never_blocks)
 fn (a: mut App)->lettering(w: i32, h: i32, dt: f32) {
-    var hi = c::HudIn.zero()
-    hi.w = w
-    hi.h = h
-    hi.time = a.time
-    hi.dt = choose(a.paused, 0.0, dt)
-    hi.pick = a.pick
-    hi.off = a.off
-    hi.kept = a.kept
-    hi.card = a.opts.card
-    hi.device = a.device
-    hi.in_intro = a.intro > 0.0
-    hi.intro = a.times.all - a.intro
-    hi.intro_foes = a.foes
-    hi.muted = a.muted
-    hi.paused = a.paused
-    hi.best_stage = a.best_stage
-    hi.best_pct = a.best_pct
-    hi.best_average = a.best_average
-    hi.new_best = a.new_best
-    hi.choice = a.choice
-    hi.zen_total = a.zen_total
-    hi.zen_best = a.zen_best
-    hi.safe_left = a.web[21]
-    hi.safe_top = a.web[22]
-    for i in 0..<4 {
-        hi.stick[i] = a.web[9 + i]
+    let hi = HudIn{
+        w: w,
+        h: h,
+        device: a.device,
+        intro_foes: a.foes,
+        best_stage: a.best_stage,
+        choice: a.choice,
+        pick: a.pick,
+        off: a.off,
+        muted: a.muted,
+        paused: a.paused,
+        in_intro: a.intro > 0.0,
+        stick_on: a.web[13] > 0.0,
+        new_best: a.new_best,
+        kept: a.kept,
+        card: a.opts.card,
+        time: a.time,
+        dt: choose(a.paused, 0.0, dt),
+        intro: a.times.all - a.intro,
+        best_pct: a.best_pct,
+        best_average: a.best_average,
+        safe_left: a.web[21],
+        safe_top: a.web[22],
+        zen_total: a.zen_total,
+        zen_best: a.zen_best,
+        stick: [a.web[9], a.web[10], a.web[11], a.web[12]],
     }
-    hi.stick_on = a.web[13] > 0.0
     var fps = ""
     if a.fps_on {
         fps = a.rate.caption(a.quality)
@@ -137,7 +156,7 @@ fn (a: mut App)->lettering(w: i32, h: i32, dt: f32) {
 
 #c(thread_bound)
 fn (a: mut App)->draw_frame(w: i32, h: i32, dt: f32, image: bool) {
-    let v: c::View = a->view(w, h, dt)
+    let v: View = a->view(w, h, dt)
     if a.opts.bench == 0 {
         a.show.picture.lettering.accent = a.show.world.accent()
         let pixels: ?List<u8> = a.show.picture->step(
@@ -152,7 +171,7 @@ fn (a: mut App)->draw_frame(w: i32, h: i32, dt: f32, image: bool) {
         )
         if pixels != null {
             if PAGE {
-                js::picture(pixels, c::PICTURE_W, c::PICTURE_H)
+                js::picture(pixels, f64(PICTURE_W), f64(PICTURE_H))
             } else {
                 a->result_picture(pixels)
             }

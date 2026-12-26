@@ -1,6 +1,44 @@
 import c
 import std::math
 
+const INTRO_TOP: f32 = 4.0
+const INTRO_BELOW: f32 = 35.0
+
+struct HudIn {
+    w: i32,
+    h: i32,
+    device: i32,
+    intro_foes: i32,
+    best_stage: i32,
+    choice: i32,
+    pick: i32,
+    off: i32,
+    muted: bool,
+    paused: bool,
+    in_intro: bool,
+    stick_on: bool,
+    new_best: bool,
+    kept: bool,
+    card: bool,
+    time: f32,
+    dt: f32,
+    intro: f32,
+    best_pct: f32,
+    best_average: f32,
+    safe_left: f32,
+    safe_top: f32,
+    zen_total: f64,
+    zen_best: f64,
+    stick: [4]f32,
+}
+
+struct HudBox {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    w: f32 = 0.0,
+    h: f32 = 0.0,
+}
+
 struct Counter {
     phase: i32 = -1,
     since: f32 = 0.0,
@@ -101,18 +139,13 @@ fn stacked(w: i32, h: i32) bool {
     return f32(h) > f32(w) * 1.1 || f32(w) < hud_scale(w, h) * 130.0
 }
 
-fn bounds(x: f32, y: f32, w: f32, h: f32) c::HudBox {
-    var b = c::HudBox.zero()
-    b.x = x
-    b.y = y
-    b.w = w
-    b.h = h
-    return b
+fn bounds(x: f32, y: f32, w: f32, h: f32) HudBox {
+    return HudBox{ x: x, y: y, w: w, h: h }
 }
 
 // The same rectangles are used for drawing and hit testing.
-fn menu_buttons(w: i32, h: i32, paused: bool) [5]c::HudBox {
-    var at: [5]c::HudBox = [5]c::HudBox.filled(c::HudBox.zero())
+fn menu_buttons(w: i32, h: i32, paused: bool) [5]HudBox {
+    var at: [5]HudBox = [5]HudBox.filled(HudBox{ .. })
     let u: f32 = hud_scale(w, h)
     let cx: f32 = f32(w) * 0.5
     let height: f32 = f32(h)
@@ -148,16 +181,16 @@ fn menu_buttons(w: i32, h: i32, paused: bool) [5]c::HudBox {
     return at
 }
 
-fn pause_button(w: i32, h: i32, left: f32, top: f32) c::HudBox {
+fn pause_button(w: i32, h: i32, left: f32, top: f32) HudBox {
     let u: f32 = hud_scale(w, h)
     return bounds(left + u * 2.6, top + u * 2.6, u * 6.0, u * 6.0)
 }
 
-fn swarm_corner_shown(phase: i32, zen: bool, in_intro: bool, paused: bool) bool {
+fn corner_shown(phase: i32, zen: bool, in_intro: bool, paused: bool) bool {
     return !paused && phase != i32(PHASE_TITLE) && (zen || !in_intro)
 }
 
-fn swarm_choice_step(w: i32, h: i32, paused: bool, at: i32, dx: i32, dy: i32) i32 {
+fn choice_step(w: i32, h: i32, paused: bool, at: i32, dx: i32, dy: i32) i32 {
     if !paused {
         if dx > 0 || dy > 0 {
             return 1
@@ -247,11 +280,7 @@ fn (ink: mut Ink)->kova_icon(x: f32, y: f32, size: f32) {
 
 const HUD_FLOATS: usize = 32
 const HUD_PHASE: usize = 0
-const HUD_SCORE: usize = 1
-const HUD_BEST: usize = 2
 const HUD_CHAIN: usize = 3
-const HUD_CHAIN_BEST: usize = 4
-const HUD_MULT: usize = 5
 const HUD_CHARGE: usize = 6
 const HUD_HEALTH: usize = 7
 const HUD_HEALTH_MAX: usize = 8
@@ -272,7 +301,6 @@ const HUD_TARGET: usize = 22
 const HUD_TIME_LEFT: usize = 23
 const HUD_MODE: usize = 24
 const HUD_ZEN_KILLS: usize = 25
-const HUD_ZEN_BEST: usize = 26
 const HUD_PALETTE: usize = 27
 const HUD_STYLE: usize = 28
 const HUD_AVERAGE: usize = 29
@@ -281,7 +309,7 @@ const HUD_SWARM: usize = 31
 
 #c(never_blocks)
 fn (ink: mut Ink)->percent_block(
-    input: c::HudIn,
+    input: HudIn,
     cy: f32,
     initial_size: f32,
     alpha: f32,
@@ -390,13 +418,7 @@ fn (ink: mut Ink)->percent_block(
 }
 
 #c(never_blocks)
-fn (ink: mut Ink)->count_block(
-    input: c::HudIn,
-    cy: f32,
-    initial_size: f32,
-    alpha: f32,
-    result: bool,
-) {
+fn (ink: mut Ink)->count_block(input: HudIn, cy: f32, initial_size: f32, alpha: f32, result: bool) {
     var size: f32 = initial_size
     let width: f32 = f32(input.w)
     let digits: String = grouped(math::floor(f64(ink.counter.shown) + 0.5))
@@ -492,9 +514,9 @@ fn (ink: mut Ink)->slam(
 
 #c(never_blocks)
 fn (ink: mut Ink)->intro(
-    input: c::HudIn,
+    input: HudIn,
     metrics: []f32,
-    clock: c::IntroTimes,
+    clock: IntroTimes,
     stage: i32,
     target: f32,
     tall: bool,
@@ -527,12 +549,12 @@ fn (ink: mut Ink)->intro(
     let label: f32 = (scale * (choose(tall, 4.2, 5))) * fly
     let y1: f32 = choose(
         tall,
-        math::max((height * 0.5) - (scale * 64), scale * c::INTRO_TOP) - ((scale * 64) * (fly - 1)),
+        math::max((height * 0.5) - (scale * 64), scale * INTRO_TOP) - ((scale * 64) * (fly - 1)),
         (height * 0.5) - ((scale * 33) * fly),
     )
     let y2: f32 = choose(
         tall,
-        math::min((height * 0.5) + (scale * 42), height - (scale * c::INTRO_BELOW))
+        math::min((height * 0.5) + (scale * 42), height - (scale * INTRO_BELOW))
         + ((scale * 42) * (fly - 1)),
         (height * 0.5) + ((scale * 1) * fly),
     )
@@ -587,9 +609,9 @@ fn (ink: mut Ink)->intro(
 
 #c(never_blocks)
 fn (ink: mut Ink)->intro_zen(
-    input: c::HudIn,
+    input: HudIn,
     metrics: []f32,
-    clock: c::IntroTimes,
+    clock: IntroTimes,
     swarm: i32,
     tall: bool,
     scale: f32,
@@ -617,7 +639,7 @@ fn (ink: mut Ink)->intro_zen(
     )
     let y: f32 = choose(
         tall,
-        math::max((height * 0.5) - (scale * 62), scale * c::INTRO_TOP),
+        math::max((height * 0.5) - (scale * 62), scale * INTRO_TOP),
         (height * 0.5) - ((scale * 16) * fly),
     )
     let label: f32 = (scale * (choose(tall, 3.4, 4))) * fly
@@ -650,8 +672,8 @@ fn (ink: mut Ink)->intro_zen(
 }
 
 fn (ink: mut Ink)->choice(
-    input: c::HudIn,
-    b: c::HudBox,
+    input: HudIn,
+    b: HudBox,
     name: String,
     sub: String,
     score: String,
@@ -663,7 +685,7 @@ fn (ink: mut Ink)->choice(
     let scale: f32 = b.h / 12.5
     let x: f32 = b.x + (scale * 3.6)
     let right: f32 = (b.x + b.w) - (scale * 3.6)
-    let touch: bool = input.device == c::DEVICE_TOUCH
+    let touch: bool = input.device == DEVICE_TOUCH
     let lit: f32 = choose(on, 1, choose(touch, 0.55, 0))
     ink->fill(b.x, b.y, b.w, b.h, scale * 2.4, BLACK, 0.78)
     if lit > 0 {
@@ -710,8 +732,8 @@ fn (ink: mut Ink)->choice(
 }
 
 #c(never_blocks)
-fn (ink: mut Ink)->corner(input: c::HudIn) {
-    let b: c::HudBox = pause_button(input.w, input.h, input.safe_left, input.safe_top)
+fn (ink: mut Ink)->corner(input: HudIn) {
+    let b: HudBox = pause_button(input.w, input.h, input.safe_left, input.safe_top)
     let cx: f32 = b.x + (b.w * 0.5)
     let cy: f32 = b.y + (b.h * 0.5)
     let k: f32 = b.w * 0.15
@@ -732,7 +754,7 @@ fn (ink: mut Ink)->corner(input: c::HudIn) {
     }
 }
 
-fn (ink: mut Ink)->toggle(b: c::HudBox, name: String, on: bool, here: bool, scale: f32) {
+fn (ink: mut Ink)->toggle(b: HudBox, name: String, on: bool, here: bool, scale: f32) {
     ink->fill(b.x, b.y, b.w, b.h, scale * 2, BLACK, 0.78)
     if here {
         ink->fill(
@@ -772,14 +794,14 @@ fn (ink: mut Ink)->toggle(b: c::HudBox, name: String, on: bool, here: bool, scal
 
 #c(never_blocks)
 fn (ink: mut Ink)->pause_screen(
-    input: c::HudIn,
+    input: HudIn,
     metrics: []f32,
     stage: i32,
     zen: bool,
     touch: bool,
     scale: f32,
 ) {
-    let at: [5]c::HudBox = menu_buttons(input.w, input.h, true)
+    let at: [5]HudBox = menu_buttons(input.w, input.h, true)
     let cx: f32 = (f32(input.w)) * 0.5
     let y: f32 = at[0].y
     var b = ""
@@ -826,7 +848,7 @@ fn (ink: mut Ink)->pause_screen(
 }
 
 #c(never_blocks)
-fn (ink: mut Ink)->hud_build(input: c::HudIn, metrics: []f32, clock: c::IntroTimes, fps: String) {
+fn (ink: mut Ink)->hud_build(input: HudIn, metrics: []f32, clock: IntroTimes, fps: String) {
     let phase: i32 = i32(metrics[HUD_PHASE])
     let stage: i32 = i32(metrics[HUD_WAVE])
     let width: f32 = f32(input.w)
@@ -889,8 +911,8 @@ fn (ink: mut Ink)->hud_build(input: c::HudIn, metrics: []f32, clock: c::IntroTim
     ink.counter.burst = math::max(0, ink.counter.burst - (input.dt * 1.25))
     let in_a: f32 = ease_out(ink.counter.since * 3.5)
     let pulse: f32 = 0.72 + (0.28 * c::sinf(input.time * 4.2))
-    let touch: bool = input.device == c::DEVICE_TOUCH
-    let gamepad: bool = input.device == c::DEVICE_PAD
+    let touch: bool = input.device == DEVICE_TOUCH
+    let gamepad: bool = input.device == DEVICE_PAD
     let action: String = caption_for(
         touch,
         "TAP",
@@ -948,7 +970,7 @@ fn (ink: mut Ink)->hud_build(input: c::HudIn, metrics: []f32, clock: c::IntroTim
             0.95,
         )
 
-        let at: [5]c::HudBox = menu_buttons(input.w, input.h, false)
+        let at: [5]HudBox = menu_buttons(input.w, input.h, false)
         let top: f32 = (y + (sz * 1.45)) + (scale * 6)
         let room: f32 = (at[0].y - (scale * (choose(touch, 5, 3)))) - top
         let gh: f32 = math::min(room, choose(tall && touch, width * 0.95, height * 0.34))
@@ -1471,7 +1493,7 @@ fn (ink: mut Ink)->hud_build(input: c::HudIn, metrics: []f32, clock: c::IntroTim
         )
         ink->text("DASH", x, y - (scale * 0.8), scale * 1.6, 0.5, 0.13, 0, WHITE, 0.75)
     }
-    if swarm_corner_shown(phase, zen, input.in_intro, false) {
+    if corner_shown(phase, zen, input.in_intro, false) {
         ink->corner(input)
     }
     if input.muted {

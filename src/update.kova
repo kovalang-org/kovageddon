@@ -1,6 +1,5 @@
 import c
 import std::math
-import std::ptr
 
 const BREATH: f32 = 0.075
 
@@ -14,8 +13,8 @@ fn (a: App).arena() f32 {
 }
 
 fn (a: mut App)->instances() {
-    let n: u64 = swarm_instances(a.game, ptr::of(mut a.inst[0]), u64(MAX_INST * 10))
-    a.inst_n = usize(n) / 10
+    let n: usize = a.game.instances(mut a.inst)
+    a.inst_n = n / 10
 }
 
 #c(never_blocks)
@@ -66,15 +65,7 @@ fn (a: mut App)->advance(dt: f32, input: Controls) usize {
     let starts: bool = (input.btn & BTN_START) != 0 || a.phase < 0 || a.fresh
     a.fresh = false
     let t: f64 = now_ms()
-    swarm_frame(
-        mut a.game,
-        choose(starts, STEP, dt),
-        input.mx,
-        input.my,
-        input.ax,
-        input.ay,
-        input.btn,
-    )
+    a.game->frame(choose(starts, STEP, dt), input.mx, input.my, input.ax, input.ay, input.btn)
     a.game_ms += (now_ms() - t - a.game_ms) * 0.05
     a->instances()
     a->metrics()
@@ -86,7 +77,7 @@ fn (a: mut App)->advance(dt: f32, input: Controls) usize {
             break
         }
     }
-    let n: usize = usize(swarm_events(mut a.game, ptr::of(mut a.events[0]), u64(MAX_EVENTS * 4)))
+    let n: usize = a.game->drain_events(mut a.events)
     if u32(a.hud[HUD_PHASE]) != PHASE_HERD {
         a.growing->keep_first(0)
         for i in 0..<(n / 4) {

@@ -1,16 +1,11 @@
 import std::math
-import std::ptr
 
-const ROW: u64 = 10
+const ROW: usize = 10
 
 // Writes whole rows until the buffer is full.
-struct Sheet {
-    out: Ptr<f32>,
-    len: u64,
-    n: u64,
-}
-
-fn (s: mut Sheet)->add(
+fn add_row(
+    out: mut []f32,
+    n: usize,
     x: f32,
     y: f32,
     z: f32,
@@ -19,14 +14,12 @@ fn (s: mut Sheet)->add(
     kind: f32,
     tint: Tint,
     glow: f32,
-) {
-    if s.len - s.n >= ROW {
-        ptr::copy(
-            ptr::add(s.out, usize(s.n)),
-            [x, y, z, angle, scale, kind, tint.r, tint.g, tint.b, glow],
-        )
-        s.n += ROW
+) usize {
+    if out.len() - n < ROW {
+        return n
     }
+    out[n..<(n + ROW)] = [x, y, z, angle, scale, kind, tint.r, tint.g, tint.b, glow]
+    return n + ROW
 }
 
 // Good to about a hundredth of a radian, plenty for a sprite and much faster than the real one.
@@ -53,11 +46,8 @@ fn (g: Game).behind() f32 {
     return (1.0 - math::min(f32(g.owed) / f32(g.cost), 1.0)) * STEP
 }
 
-pub export c fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
-    if out == null {
-        return 0
-    }
-    var s = Sheet{ out: out, len: out_len, n: 0 }
+pub fn (g: Game).instances(out: mut []f32) usize {
+    var n: usize = 0
     let back: f32 = g.behind()
     let p: Player = g.player
     let px: f32 = p.x - p.vx * back
@@ -71,10 +61,12 @@ pub export c fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
         } else {
             glow = 1.2 + p.charge
         }
-        s->add(px, py, 0.7, heading(p.face_x, p.face_y), 0.85, 0.0, tint, glow)
+        n = add_row(mut out, n, px, py, 0.7, heading(p.face_x, p.face_y), 0.85, 0.0, tint, glow)
         if p.charge > 0.0 || g.beat > 0 {
             let full: f32 = math::max(p.charge / CHARGE_TIME, g.loaded)
-            s->add(
+            n = add_row(
+                mut out,
+                n,
                 px,
                 py,
                 0.1,
@@ -88,7 +80,7 @@ pub export c fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
     }
     for r in g.fx.rings {
         let left: f32 = r.life / r.span
-        s->add(r.x, r.y, 0.2, 0.0, r.radius, 5.0, r.tint, r.strength * left)
+        n = add_row(mut out, n, r.x, r.y, 0.2, 0.0, r.radius, 5.0, r.tint, r.strength * left)
     }
     let hot = Tint{ r: 1.0, g: 0.95, b: 0.8 }
     for e in g.crowd.list[..<g.crowd.n] {
@@ -112,12 +104,14 @@ pub export c fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
         }
         let x: f32 = e.x - e.vx * back
         let y: f32 = e.y - e.vy * back
-        s->add(x, y, scale, heading(e.vx, e.vy), scale, f32(e.kind), tint, glow)
+        n = add_row(mut out, n, x, y, scale, heading(e.vx, e.vy), scale, f32(e.kind), tint, glow)
     }
     for p2 in g.fx.sparks {
         let left: f32 = p2.life / p2.span
         let angle: f32 = heading(p2.vx, p2.vy)
-        s->add(
+        n = add_row(
+            mut out,
+            n,
             p2.x - p2.vx * back,
             p2.y - p2.vy * back,
             p2.z,
@@ -128,13 +122,10 @@ pub export c fn swarm_instances(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
             2.0 * left,
         )
     }
-    return s.n
+    return n
 }
 
-pub export c fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
-    if out == null {
-        return 0
-    }
+pub fn (g: Game).hud(out: mut []f32) usize {
     let part: f32 = 1.0 - g.behind() / STEP
     let c: Camera = g.camera
     let plan: Stage = g.plan
@@ -210,7 +201,7 @@ pub export c fn swarm_hud(g: Game, out: ?Ptr<f32>, out_len: u64) u64 {
         wait,
         f32(g.total),
     ]
-    let n: u64 = math::min(out_len, 32)
-    put(out, 0, h[..<usize(n)])
+    let n: usize = math::min(out.len(), 32)
+    out[..<n] = h[..<n]
     return n
 }

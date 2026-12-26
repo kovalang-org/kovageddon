@@ -13,7 +13,7 @@ fn (s: mut Hasher)->floats(vs: []f32) {
     }
 }
 
-pub export c fn swarm_hash(g: Game) u64 {
+pub fn (g: Game).world_hash() u64 {
     var s = Hasher{ .. }
     for v in [
         g.seed,

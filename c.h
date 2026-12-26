@@ -1,6 +1,3 @@
-#include "src/hud.h"
-#include "src/picture.h"
-
 #include <math.h>
 #include "src/gl.h"
 static inline const char *source_back(void) {
@@ -81,7 +78,6 @@ static inline const char *source_wave(void) {
     , 0 };
     return data;
 }
-#include <stdio.h>
 #ifdef __EMSCRIPTEN__
 #define PAGE 1
 #else
@@ -90,7 +86,8 @@ static inline const char *source_wave(void) {
 #include <raylib.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/stat.h>
+// GPU instance layout, shared with hud.glsl.
+typedef struct { float x0, y0, x1, y1, half, glow, shadow, pad, r, g, b, a; } HudSeg;
 #if defined(__APPLE__)
 #define SAVE_OS 1
 #elif defined(_WIN32)
@@ -101,4 +98,3 @@ static inline const char *source_wave(void) {
 #ifndef GL_TIME_ELAPSED
 #define GL_TIME_ELAPSED 0x88BF
 #endif
-typedef FILE *FILE_PTR;

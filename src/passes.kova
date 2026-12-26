@@ -28,11 +28,11 @@ fn (r: mut Renderer)->mark(i: usize) {
 
 #c(thread_bound)
 fn (r: mut Renderer)->frame(
-    v: c::View,
+    v: View,
     rows: []f32,
     hud: []c::HudSeg,
     world: World,
-    fx: mut c::FxOut,
+    fx: mut FxOut,
     to_image: bool,
     still: bool,
 ) {

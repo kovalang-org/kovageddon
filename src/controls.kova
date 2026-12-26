@@ -1,3 +1,4 @@
+import js
 import c
 import std::math
 
@@ -38,7 +39,7 @@ fn (a: mut App)->pause(on: bool) {
         a.dash_lock = true
     }
     if PAGE {
-        c::web_pause(flag(on))
+        js::paused(on)
     }
     a.paused = on
     a.hidden = a.hidden && on
@@ -331,7 +332,7 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
     if hand != a.hand {
         a.hand = hand
         if PAGE {
-            c::web_cursor(flag(hand))
+            js::cursor(hand)
         } else if hand {
             c::SetMouseCursor(c::MOUSE_CURSOR_POINTING_HAND)
         } else {

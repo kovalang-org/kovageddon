@@ -27,6 +27,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;
 #bar{width:min(240px,60vw);height:2px;background:#12203a;overflow:hidden}
 #bar i{display:block;height:100%;width:0;background:#59ebff;box-shadow:0 0 12px #59ebff;transition:width .2s}
 #made{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:500 12px system-ui,sans-serif;color:#a9bddb;opacity:0;text-decoration:none;transition:opacity .3s,color .2s;pointer-events:none;padding:8px;display:flex;align-items:center;gap:7px;letter-spacing:.02em}
+#full{position:fixed;right:max(14px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));font:24px system-ui;color:#a9bddb;background:none;border:none;cursor:pointer;opacity:0;pointer-events:none}
 #made svg{width:18px;height:18px;display:block}
 #made:hover,#made:focus-visible,#made:active{color:#fff}
 #share{position:fixed;white-space:nowrap;left:50%;bottom:max(5vh,calc(env(safe-area-inset-bottom) + 18px));transform:translateX(-50%);padding:.73em 1.73em;border:1px solid #ffb84d88;border-radius:99px;background:#0a0f1ecc;color:#ffd08a;font:600 max(15px,min(2.1vh,2.6vw)) system-ui,sans-serif;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .3s}
@@ -40,94 +41,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;
 <body>
 <canvas id="canvas" tabindex="0" aria-label="Kovageddon, a game"></canvas>
 <div id="load" role="status"><div id="bar"><i></i></div><span id="msg">Waking the swarm</span></div>
+<button id="full" aria-label="Toggle fullscreen" type="button">⛶</button>
 <button id="share" type="button" aria-live="polite">SHARE RESULT</button>
 <a id="made" href="https://kovalang.org" target="_blank" rel="noopener"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M14 11H24V20L14 30V11ZM14 34L24 44V53H14V34ZM38 11H52L33.5 29.5L26.5 22.5L38 11ZM26.5 41.5L33.5 34.5L52 53H38L26.5 41.5Z"/><path fill="#E8452C" d="M17 32L24 25L31 32L24 39L17 32Z"/></svg>Built with Kova</a>
-<script>
-var $ = function (id) { return document.getElementById(id); };
-// Test hooks: every query parameter becomes the command-line flag of the same name (?seed=7&stage=2&auto&at=9).
-var args = []; new URLSearchParams(location.search).forEach(function (v, k) {
-  if (['seed', 'stage', 'zen', 'at', 'size', 'quality', 'bench'].includes(k) && /^[\d.,x]+$/.test(v)) args.push('--' + k, v);
-  else if (['auto', 'title', 'touch', 'pad', 'no-intro', 'fps'].includes(k)) args.push('--' + k);
-});
-function fail(text) { $('load').classList.remove('done'); $('bar').style.display = 'none'; $('msg').textContent = text; }
-window.gameArgs = args;
-var Module = {
-  canvas: $('canvas'), gameArgs: args,
-  setStatus: function (s) { var m = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(s || ''); if (m) document.querySelector('#bar i').style.width = 100 * m[1] / m[2] + '%'; },
-  printErr: function (s) { console.error(s); if (/no usable OpenGL/.test(s)) fail('Kovageddon needs WebGL 2, which this browser or graphics driver does not offer.'); },
-  onAbort: function () { fail('Kovageddon stopped working. Reload the page to try again.'); }
-};
-window.swarmReady = function () { $('load').classList.add('done'); $('canvas').focus(); };
-(function () {
-  var now = { phase: 0, stage: 1, percent: 0, zen: 0, average: 0, total: 0, best: 0 }, share = $('share'), LABEL = share.textContent, said = 0;
-  var file = null, asked = 0, turn = 0, BIG = 1.5e6;   // the picture of this result, as soon as there is one; asked: pressed before that; turn: counts the results
-  window.swarmPhase = function (phase, stage, percent, zen, average, total, best) {
-    now = { phase: phase, stage: stage, percent: percent, zen: zen, average: average, total: total, best: best }; file = null; turn++;
-    badge();
-    share.classList.remove('on'); if (asked) sorry(); else if (said) say(share.textContent, 1000);   // the next swarm came at once: the answer is still read
-    if (phase === 1) worker();
-    if (phase === 2 || phase === 4 || phase === 5) offer(turn, 1500);
-  };
-  // The button comes with the picture, so that a press always finds it ready; without one it comes all the same, and says what is wrong.
-  function offer(of, ms) { setTimeout(function () { if (turn !== of) return; share.classList.add('on'); if (!said) share.textContent = LABEL; }, ms); }
-  function say(what, ms) {
-    share.textContent = what; share.classList.add('said'); clearTimeout(said);
-    said = setTimeout(function () { said = 0; share.classList.remove('said'); if (asked) sorry(); else if (share.classList.contains('on')) share.textContent = LABEL; }, ms);
-  }
-  function sorry() { asked = 0; say('Could not make the picture', 2500); }
-  var paused = false; function badge() { $('made').classList.toggle('on', now.phase === 0 || paused); }
-  window.swarmPaused = function (on) { paused = !!on; badge(); };
-  // Pixels to a file, in a worker where it can: compressing takes a few frames' time.
-  function encode(px, w, h, done) {
-    var c = document.createElement('canvas'); c.width = w; c.height = h;
-    try { c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0); c.toBlob(function (b) { if (b && b.size <= BIG) done(b); else c.toBlob(done, 'image/jpeg', .92); }, 'image/png'); } catch (e) { done(null); }
-  }
-  function work(e) {
-    var d = e.data, c; function send(b) { postMessage({ blob: b, of: d.of }); }
-    try { c = new OffscreenCanvas(d.w, d.h); c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d.px.buffer), d.w, d.h), 0, 0); } catch (x) { return send(null); }
-    c.convertToBlob({ type: 'image/png' }).then(function (b) { return b.size <= d.big ? b : c.convertToBlob({ type: 'image/jpeg', quality: .92 }); }).then(send, function () { send(null); });
-  }
-  var job = null, reply = null;   // made before the first result, so that starting it costs no frame there
-  function worker() {
-    if (!window.Worker || !window.OffscreenCanvas) return null;
-    if (job === null) try { job = new Worker(URL.createObjectURL(new Blob(['onmessage = ' + work], { type: 'text/javascript' }))); job.onmessage = function (e) { if (reply) reply(e.data); }; job.onerror = function () { job = false; if (reply) reply({ blob: null, of: 0 }); }; } catch (e) { job = false; }
-    return job || null;
-  }
-  window.swarmPicture = function (px, w, h) {
-    var of = turn, by = worker();
-    function done(b) {
-      reply = null; if (turn !== of) return; if (b) file = new File([b], b.type === 'image/png' ? 'kovageddon.png' : 'kovageddon.jpg', { type: b.type });
-      offer(of, 0); if (asked) { asked = 0; if (file) give(); else sorry(); }
-    }
-    if (!by) return encode(px, w, h, done);
-    reply = function (m) { if (m.of && m.of !== of) return; reply = null; if (m.blob) done(m.blob); else encode(px, w, h, done); };   // of: an older picture's answer
-    by.postMessage({ px: px, w: w, h: h, big: BIG, of: of });
-  };
-  function whole(n) { return Math.round(n).toLocaleString('en-US'); }
-  function text() {
-    if (now.zen) return 'Kovageddon Zen: ' + whole(now.total) + ' kills, best blast ' + whole(now.best);
-    return 'Kovageddon: ' + (now.average > 0 ? '8/8, ' + now.average.toFixed(1) + '% average' : 'stage ' + now.stage + ', ' + now.percent.toFixed(1) + '% with one blast');
-  }
-  window.swarmShareText = text;
-  function url() { return location.origin + location.pathname; }
-  function download(f) {
-    try {
-      var a = document.createElement('a'), link = URL.createObjectURL(f); a.href = link; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function () { URL.revokeObjectURL(link); }, 60000); say('Saved!', 2500);
-    } catch (e) { sorry(); }
-  }
-  function give() {
-    var f = file, data = { files: [f], text: text(), url: url() }, can = false;
-    if (matchMedia('(pointer: coarse)').matches) try { can = !!navigator.share && navigator.canShare(data); } catch (e) {}   // a computer's share sheet, where there is one, leads nowhere
-    if (!can) return download(f);
-    try { navigator.share(data).catch(function (e) { if (!e || e.name !== 'AbortError') download(f); }); } catch (e) { download(f); }
-  }
-  share.addEventListener('click', function () {
-    $('canvas').focus();
-    if (file) give(); else if (!asked) { asked = 1; say('One moment', 4000); }
-  });
-})();
-</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import js
 import c
 import std::math
 
@@ -151,7 +152,7 @@ fn (a: mut App)->draw_frame(w: i32, h: i32, dt: f32, image: bool) {
         )
         if pixels != null {
             if PAGE {
-                c::web_picture(pixels, c::PICTURE_W, c::PICTURE_H)
+                js::picture(pixels, c::PICTURE_W, c::PICTURE_H)
             } else {
                 a->result_picture(pixels)
             }

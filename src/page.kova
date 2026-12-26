@@ -1,60 +1,55 @@
 import c
+import js
+import std
 import std::math
-import std::ptr
 
-#c(thread_bound)
-pub fn play() {
-    c::page_start()
-}
-
-#c(thread_bound)
-export c fn page_new() App {
-    let text: String = ptr::read_string(c::web_args()) ?? ""
-    var args = List<String>.new()
-    for word in text.words() {
-        args->push(word.clone())
-    }
+pub fn play(io: std::Io) {
+    let args: List<String> = js::options()
     let opts: Options = Options.parse(args) ?? Options{ .. }
     opts.open_window()
     var a: App = App.new(own opts)
-    if c::web_reduced() != 0 {
+    if js::reduced() {
         a.off = c::OFF_SHAKE
     }
     a->save()
     a->sound_set()
-    return a
-}
-
-export c fn page_keep(a: mut App) {
-    a->keep()
-}
-
-export c fn page_away(a: mut App, away: i32) {
-    a.away = away != 0
-    a.hidden = a.away
-    a->sound_set()
-    a->pause_away()
+    // Install raylib's gesture handlers before the first tap.
+    if a.opts.at.len() == 0 && a.opts.bench == 0 {
+        a.audio->open()
+        a.audio_ok = true
+    }
+    js::setup()
+    let fw: f64 = f64(a.opts.w * flag(a.opts.sized))
+    let fh: f64 = f64(a.opts.h * flag(a.opts.sized))
+    for {
+        let frame: List<f32>!js::Error = js::nextFrame(fw, fh, a.web[17..<20], io)
+        if frame.error != null {
+            return
+        }
+        a.web[..] = frame[..<24]
+        if a.hidden != (frame[23] > 0.0) {
+            a.hidden = frame[23] > 0.0
+            a.away = a.hidden
+            a->sound_set()
+            a->pause_away()
+        }
+        if frame[24] > 0.0 {
+            a->keep()
+        }
+        if !a.hidden {
+            a->page_frame(i32(frame[25]), i32(frame[26]))
+        }
+    }
 }
 
 #c(thread_bound)
-export c fn page_frame(a: mut App) {
+fn (a: mut App)->page_frame(w: i32, h: i32) {
     let t: f64 = now_ms()
     if a.last == 0.0 {
         a.last = t
-        c::web_setup(ptr::of(mut a.web[0]))
-        c::web_ready()
     }
     let ms: f64 = t - a.last
     a.last = t
-    var w: i32 = 0
-    var h: i32 = 0
-    if a.opts.sized {
-        w = a.opts.w
-        h = a.opts.h
-    }
-    let fw: i32 = w
-    let fh: i32 = h
-    c::web_size(mut w, mut h, fw, fh)
     if a.frozen {
         return
     }
@@ -86,15 +81,16 @@ export c fn page_frame(a: mut App) {
     a.web[19] = choose(corner, b.w * 0.66, 0.0)
     if a.phase != a.shown {
         a.shown = a.phase
-        c::web_phase(
-            a.phase,
-            i32(a.hud[9]),
+        let info: [7]f64 = [
+            f64(a.phase),
+            f64(a.hud[9]),
             f64(a.hud[21]),
-            flag(a.zen()),
+            f64(flag(a.zen())),
             f64(a.hud[29]),
             a.zen_total,
             a.zen_best,
-        )
+        ]
+        js::phase(info)
     }
     if a.frames % 5 == 0 || a.frozen {
         a.stats()
@@ -105,9 +101,26 @@ export c fn page_frame(a: mut App) {
     }
 }
 
-#c(never_blocks)
 fn (a: App).stats() {
-    let more: [14]f64 = [
+    let data: [32]f64 = [
+        1000.0 / math::max(a.frame_ms, 0.01),
+        a.frame_ms,
+        a.cpu_ms,
+        a.game_ms,
+        f64(a.draw_n),
+        f64(a.time),
+        f64(a.phase),
+        f64(a.hud[9]),
+        f64(a.hud[21]),
+        f64(flag(a.frozen)),
+        f64(a.quality),
+        f64(a.ship_x),
+        f64(a.ship_y),
+        f64(a.intro),
+        f64(a.hud[23]),
+        f64(a.hud[6]),
+        f64(a.hud[12]),
+        f64(a.device),
         f64(flag(a.zen())),
         f64(a.hud[25]),
         a.zen_total,
@@ -123,31 +136,5 @@ fn (a: App).stats() {
         f64(a.pick),
         f64(a.off),
     ]
-    let hash: ?ptr::CString = ptr::CString.from("${swarm_hash(a.game):016x}")
-    let desc: ?ptr::CString = ptr::CString.from(a.description.clone())
-    if hash != null && desc != null {
-        c::web_stats(
-            1000.0 / math::max(a.frame_ms, 0.01),
-            a.frame_ms,
-            a.cpu_ms,
-            a.game_ms,
-            i32(a.draw_n),
-            hash,
-            desc,
-            f64(a.time),
-            a.phase,
-            i32(a.hud[9]),
-            f64(a.hud[21]),
-            flag(a.frozen),
-            a.quality,
-            f64(a.ship_x),
-            f64(a.ship_y),
-            f64(a.intro),
-            f64(a.hud[23]),
-            f64(a.hud[6]),
-            f64(a.hud[12]),
-            a.device,
-            more,
-        )
-    }
+    js::stats("${swarm_hash(a.game):016x}", a.description, data)
 }

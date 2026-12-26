@@ -1,3 +1,4 @@
+import js
 import c
 
 // The dents are the one part of a frame we can't rebuild from instances.
@@ -84,7 +85,7 @@ fn (s: Surface).pixels(pack: u32) List<u8> {
     var bytes = List<u8>.filled(n, 0)
     if pack != 0 {
         c::glBindBuffer(c::GL_PIXEL_PACK_BUFFER, pack)
-        c::web_pack_read(mut bytes, i32(n))
+        bytes = js::readPixels(f64(n))
         c::glBindBuffer(c::GL_PIXEL_PACK_BUFFER, 0)
     } else {
         c::glBindFramebuffer(c::GL_FRAMEBUFFER, s.out.fbo)

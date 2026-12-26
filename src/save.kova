@@ -1,3 +1,4 @@
+import js
 import c
 import std::math
 import std::ptr
@@ -57,8 +58,8 @@ fn read_scores(path: String) ?String {
 fn Scores.load() ?Scores {
     var v = Scores{ .. }
     if PAGE {
-        var d: [5]f64 = [5]f64.filled(0.0)
-        if c::web_load(mut d) == 0 {
+        let d: ?List<f64> = js::load()
+        if d == null {
             return null
         }
         v.stage = i32(d[0] / 1000.0)
@@ -106,7 +107,7 @@ fn Scores.load() ?Scores {
 fn (v: Scores).store() bool {
     if PAGE {
         let d: [5]f64 = [f64(v.stage) * 1000.0 + v.percent, v.average, v.total, v.best, f64(v.off)]
-        return c::web_store(d) != 0
+        return js::store(d)
     }
     let name: String = scores_path(false)
     let tmp: ?ptr::CString = ptr::CString.from("${name}.new")

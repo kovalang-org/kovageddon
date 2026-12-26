@@ -1,6 +1,6 @@
 name    = "swarm"
 version = "0.1.0"
+targets = ["linux-x86_64", "linux-arm64", "macos-arm64", "browser-wasm"]
 
 [c]
 libs = ["raylib", "GL"]
-sources = ["platform/page.c"]

@@ -38,6 +38,39 @@ without waiting for another frame. A cached page keeps its stream and `Page`
 for `pageshow`. On permanent `pagehide`, `finish_page` cancels the loop,
 closes the stream and window in place, then returns ownership to `drop_page`.
 
+### Why `page.h` defines `kova_js_turn`
+
+Even a program with no `io`, no tasks and no waits pulls in the task scheduler
+with C on this compiler. Reproduce with `targets = ["browser-wasm"]`:
+
+```c
+// c.h
+static inline void receive(unsigned long long seed) {}
+```
+
+```kova
+// src/main.kova
+import c
+
+#c(thread_bound)
+fn main() {
+    c::receive(0)
+}
+```
+
+Build with `kova build --release --target=browser-wasm --out-dir=build/probe`.
+`grep -aoE 'kova_js_turn|Suspending|promising' build/probe/app.c.js` finds all
+three, also with `main(io: std::Io)` passing `random::seed(io)` instead.
+The `kova_js_turn` import depends on `$kovaTasks` in the runtime's
+`os/browser/emscripten.js`. Its initializer constructs `WebAssembly.Suspending`
+**if available**. This alone doesn't prevent older browsers from running;
+a real wait does.
+
+For this synchronous game only, `page.h` satisfies that unused wakeup symbol
+at link time with a trap. No JSPI code is linked, and adding a task that
+needs a wakeup will fail rather than hang silently. Remove the definition
+when the probe no longer links the scheduler, or before adding waits.
+
 ## Desktop (Kova a4573b10c)
 
 **Linux x86-64.** `docs/c-abi.md` promises first entry on any host thread for

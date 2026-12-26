@@ -1,6 +1,11 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 
+// Kova 2a2158f44 links its JSPI task scheduler even for a synchronous C
+// program, via this wakeup import. We have no tasks or waits. Fail loudly
+// if that changes rather than silently losing a wakeup. See AUDIO.md.
+void kova_js_turn(void) { __builtin_trap(); }
+
 // Kova's opaque-object ABI: create hands out one owner, drop takes it back.
 extern void *create_page(void);
 extern void close_page(void *);

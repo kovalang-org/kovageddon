@@ -1,0 +1,235 @@
+// Synthesize once, sharing a deterministic noise stream across the samples.
+import c
+import std::math
+
+const SND_POP: i32 = 0
+const SND_BOOM: i32 = 1
+const SND_DASH: i32 = 2
+const SND_HURT: i32 = 3
+const SND_PICKUP: i32 = 4
+const SND_FAIL: i32 = 5
+const SND_CLEAR: i32 = 6
+const SND_MILESTONE: i32 = 7
+const SND_START: i32 = 8
+const SND_TARGET: i32 = 9
+const SND_TITLE: i32 = 10
+const SND_TICK: i32 = 11
+const SND_DROP: i32 = 12
+const SND_KICK: i32 = 13
+const SND_HAT: i32 = 14
+const SND_CLAP: i32 = 15
+const SND_BASS: i32 = 16
+const SND_ARP: i32 = 17
+
+const SAMPLE_RATE: f32 = 44100.0
+
+#c(never_blocks)
+fn saw(p: f32) f32 {
+    return 2.0 * (p - c::floorf(p)) - 1.0
+}
+
+fn normalize(data: mut []f32, peak: f32) {
+    var high: f32 = 1e-6
+    for x in data {
+        high = math::max(high, math::abs(x))
+    }
+    for x in mut data {
+        x.* *= peak / high
+    }
+    let fade: usize = math::min(400, data.len())
+    for i in 0..<fade {
+        data[data.len() - 1 - i] *= f32(i) / f32(fade)
+    }
+}
+
+#c(never_blocks)
+fn sample(kind: i32, seconds: f32, peak: f32, noise: mut Scatter) List<f32> {
+    let n: usize = usize(seconds * SAMPLE_RATE)
+    var data = List<f32>.filled(n, 0.0)
+    var p: f32 = 0.0
+    var lp: f32 = 0.0
+    var lp2: f32 = 0.0
+    for i in 0..<n {
+        let t: f32 = f32(i) / SAMPLE_RATE
+        match kind {
+            SND_POP => {
+                p += (520 + 900 * c::expf(-t * 70)) / SAMPLE_RATE
+                lp += ((noise->unit() * 2.0 - 1.0) - lp) * 0.5
+                data[i] = (
+                    (c::sinf(TAU * p) + 0.3 * c::sinf(TAU * 2 * p)) * c::expf(-t * 34)
+                    + lp * c::expf(-t * 150) * 0.9
+                )
+            }
+            SND_BOOM => {
+                p += (30 + 130 * c::expf(-t * 11)) / SAMPLE_RATE
+                let coef: f32 = 0.02 + 0.5 * c::expf(-t * 7)
+                lp += ((noise->unit() * 2.0 - 1.0) - lp) * coef
+                lp2 += (lp - lp2) * coef
+                data[i] = c::tanhf(
+                    2.4 * c::sinf(TAU * p) * c::expf(-t * 1.9)
+                    + 3.4 * lp2 * c::expf(-t * 2.6)
+                    + (noise->unit() * 2.0 - 1.0) * c::expf(-t * 60) * 0.9,
+                )
+            }
+            SND_DASH => {
+                let e: f32 = c::sinf(3.1416 * c::powf(t / 0.26, 0.5))
+                let coef: f32 = 0.08 + 0.35 * t / 0.26
+                lp += ((noise->unit() * 2.0 - 1.0) - lp) * coef
+                lp2 += (lp - lp2) * coef * 0.5
+                data[i] = (lp - lp2) * e
+            }
+            SND_HURT => {
+                p += (190 - 260 * t) / SAMPLE_RATE
+                data[i] = (
+                    c::tanhf(3 * saw(p) + 2 * (noise->unit() * 2.0 - 1.0) * c::expf(-t * 20))
+                    * c::expf(-t * 9)
+                )
+            }
+            SND_PICKUP => {
+                let freq: [4]f32 = [784, 988, 1175, 1568]
+                let k: usize = math::min(3, usize(t / 0.055))
+                let u: f32 = t - 0.055 * f32(k)
+                p += freq[k] / SAMPLE_RATE
+                data[i] = (c::sinf(TAU * p) + 0.25 * c::sinf(TAU * 3 * p)) * c::expf(-u * 9)
+            }
+            SND_FAIL => {
+                let k: f32 = 1 - 0.18 * t
+                data[i] = 0
+                let freq: [4]f32 = [110, 130.8, 164.8, 55]
+                for j in 0..<4 {
+                    data[i] += saw(freq[j] * k * t + f32(j) * 0.3)
+                }
+                lp += (data[i] - lp) * (0.02 + 0.12 * c::expf(-t * 3))
+                data[i] = lp * c::expf(-t * 1.7)
+            }
+            SND_CLEAR => {
+                let freq: [6]f32 = [110, 220, 277.2, 329.6, 440, 659.3]
+                var s: f32 = 0
+                for j in 0..<6 {
+                    if t > 0.05 * f32(j) {
+                        s += saw(freq[j] * t) + saw(freq[j] * 1.004 * t)
+                    }
+                }
+                lp += (s - lp) * (0.04 + 0.22 * c::expf(-t * 2))
+                data[i] = lp * c::expf(-t * 1.5)
+            }
+            SND_MILESTONE => {
+                let s: f32 = (
+                    c::sinf(TAU * 880 * t)
+                    + c::sinf(TAU * 1318.5 * t)
+                    + 0.5 * c::sinf(TAU * 1760 * t)
+                )
+                data[i] = s * c::expf(-t * 8) * (1 - c::expf(-t * 300))
+            }
+            SND_START => {
+                p += (110 + 900 * t * t) / SAMPLE_RATE
+                lp += (saw(p) + saw(p * 1.5) - lp) * (0.05 + 0.4 * t)
+                data[i] = lp * choose(t < 0.55, t / 0.55, (0.7 - t) / 0.15)
+            }
+            SND_TARGET => {
+                let freq: [4]f32 = [440, 659.3, 880, 1318.5]
+                var s: f32 = 0
+                for j in 0..<4 {
+                    s += c::sinf(TAU * freq[j] * t) + 0.4 * c::sinf(TAU * freq[j] * 2.003 * t)
+                }
+                data[i] = (
+                    s * c::expf(-t * 3.2) * (1 - c::expf(-t * 500))
+                    + (noise->unit() * 2.0 - 1.0) * c::expf(-t * 18) * 1.2
+                )
+            }
+            SND_TITLE => {
+                let freq: [4]f32 = [55, 110, 164.8, 220]
+                var s: f32 = 0.0
+                let up: f32 = t / 2.4
+                for j in 0..<4 {
+                    s += saw(freq[j] * t) + saw(freq[j] * 1.006 * t)
+                }
+                p += (180 + 1500 * up * up * up) / SAMPLE_RATE
+                lp += (
+                    (s + 1.5 * up * saw(p) - lp) * (0.015 + 0.30 * c::expf(-t * 5) + 0.22 * up * up)
+                )
+
+                data[i] = c::tanhf(
+                    0.35 * lp * (c::expf(-t * 2.6) + 0.55 * up * up)
+                    + 1.5
+                        * c::sinf(TAU * (48 * t + 3.2 * (1 - c::expf(-t * 20))))
+                        * c::expf(-t * 4.5)
+                    + (noise->unit() * 2.0 - 1.0) * c::expf(-t * 45) * 0.6,
+                )
+            }
+            SND_TICK => {
+                p += (1250 + 900 * c::expf(-t * 200)) / SAMPLE_RATE
+                data[i] = (c::sinf(TAU * p) + 0.4 * c::sinf(TAU * 2.01 * p)) * c::expf(-t * 95)
+            }
+            SND_DROP => {
+                p += (36 + 190 * c::expf(-t * 7)) / SAMPLE_RATE
+                lp += ((noise->unit() * 2.0 - 1.0) - lp) * (0.02 + 0.4 * c::expf(-t * 9))
+                data[i] = c::tanhf(
+                    2.2 * c::sinf(TAU * p) * c::expf(-t * 2.8) + 1.8 * lp * c::expf(-t * 6),
+                )
+            }
+            SND_KICK => {
+                p += (44 + 150 * c::expf(-t * 38)) / SAMPLE_RATE
+                data[i] = (
+                    c::tanhf(1.8 * c::sinf(TAU * p)) * c::expf(-t * 11)
+                    + (noise->unit() * 2.0 - 1.0) * c::expf(-t * 400) * 0.4
+                )
+            }
+            SND_HAT => {
+                let x: f32 = noise->unit() * 2.0 - 1.0
+                lp += (x - lp) * 0.55
+                data[i] = (x - lp) * c::expf(-t * 70)
+            }
+            SND_CLAP => {
+                let x: f32 = noise->unit() * 2.0 - 1.0
+                lp += (x - lp) * 0.35
+                lp2 += (lp - lp2) * 0.08
+                data[i] = (
+                    (lp - lp2)
+                    * (
+                        c::expf(-t * 24)
+                        + choose(t < 0.03, 0.7 * c::expf(-c::fmodf(t, 0.01) * 300), 0.0)
+                    )
+                )
+            }
+            SND_BASS => {
+                let s: f32 = saw(55 * t) + saw(55.4 * t) + 0.6 * c::sinf(TAU * 55 * t)
+                lp += (s - lp) * (0.03 + 0.22 * c::expf(-t * 22))
+                lp2 += (lp - lp2) * 0.35
+                data[i] = lp2 * c::expf(-t * 7)
+            }
+            SND_ARP => {
+                let s: f32 = saw(440 * t) + saw(442.5 * t)
+                lp += (s - lp) * (0.06 + 0.35 * c::expf(-t * 20))
+                data[i] = lp * c::expf(-t * 11)
+            }
+            _ => {}
+        }
+    }
+    normalize(mut data, peak)
+    return data
+}
+
+fn bank() List<List<f32>> {
+    var noise = Scatter{ state: 77 }
+    var sounds = List<List<f32>>.new()
+    sounds->push(sample(SND_POP, 0.13, 0.8, mut noise))
+    sounds->push(sample(SND_BOOM, 2.4, 0.98, mut noise))
+    sounds->push(sample(SND_DASH, 0.26, 0.5, mut noise))
+    sounds->push(sample(SND_HURT, 0.4, 0.6, mut noise))
+    sounds->push(sample(SND_PICKUP, 0.5, 0.4, mut noise))
+    sounds->push(sample(SND_FAIL, 1.8, 0.55, mut noise))
+    sounds->push(sample(SND_CLEAR, 2.2, 0.55, mut noise))
+    sounds->push(sample(SND_MILESTONE, 0.5, 0.35, mut noise))
+    sounds->push(sample(SND_START, 0.7, 0.45, mut noise))
+    sounds->push(sample(SND_TARGET, 1.4, 0.6, mut noise))
+    sounds->push(sample(SND_TITLE, 2.4, 0.7, mut noise))
+    sounds->push(sample(SND_TICK, 0.045, 0.4, mut noise))
+    sounds->push(sample(SND_DROP, 1.3, 0.85, mut noise))
+    sounds->push(sample(SND_KICK, 0.32, 0.8, mut noise))
+    sounds->push(sample(SND_HAT, 0.07, 0.3, mut noise))
+    sounds->push(sample(SND_CLAP, 0.22, 0.45, mut noise))
+    sounds->push(sample(SND_BASS, 0.22, 0.6, mut noise))
+    sounds->push(sample(SND_ARP, 0.30, 0.3, mut noise))
+    return sounds
+}

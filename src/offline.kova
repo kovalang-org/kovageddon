@@ -112,12 +112,11 @@ fn (a: mut App)->record() {
             profile->sample(a, now_ms() - start)
         }
         if wav != null {
-            var stereo: [1470]f32 = [1470]f32.filled(0.0)
             var pcm: [1470]i16 = [1470]i16.filled(0)
-            c::audio_render(mut stereo, 735)
+            a.audio->mix(735)
             for k in 0..<1470 {
-                peak = math::max(peak, math::abs(stereo[k]))
-                pcm[k] = i16(stereo[k] * 32767.0)
+                peak = math::max(peak, math::abs(a.audio.buffer[k]))
+                pcm[k] = i16(a.audio.buffer[k] * 32767.0)
             }
             c::fwrite(pcm, 4, 735, wav)
         }

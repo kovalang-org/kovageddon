@@ -65,7 +65,7 @@ fn (a: mut App)->intro_begin() {
     for i in 0..<order.len() {
         a.rank[order[i].index] = f32(i) / f32(order.len())
     }
-    c::audio_play(c::SND_TITLE, choose(zen, 0.40, 0.85), 1, 0, 0)
+    a.audio->play(SND_TITLE, choose(zen, 0.40, 0.85), 1, 0, 0)
     a.show.blasts.output.punch = math::max(a.show.blasts.output.punch, 0.3)
 }
 
@@ -73,7 +73,7 @@ fn (a: mut App)->intro_begin() {
 fn (a: mut App)->intro_end() {
     a.intro = 0.0
     a.phase_t = 0.0
-    c::audio_play(c::SND_DROP, choose(a.zen(), 0.45, 0.8), 1, 0, 0)
+    a.audio->play(SND_DROP, choose(a.zen(), 0.45, 0.8), 1, 0, 0)
     a.show.blasts.output.punch = math::max(a.show.blasts.output.punch, 0.5)
 }
 
@@ -123,7 +123,7 @@ fn (a: mut App)->intro_show() {
     }
     if a.foes > 0 && f32(a.foes) < enemies && a.time >= a.tick {
         let k: f32 = f32(a.foes) / enemies
-        c::audio_play(c::SND_TICK, 0.30 + 0.25 * k, 1.0 + 0.8 * k, 0.5 * k - 0.25, 0)
+        a.audio->play(SND_TICK, 0.30 + 0.25 * k, 1.0 + 0.8 * k, 0.5 * k - 0.25, 0)
         a.tick = a.time + 0.042
     }
 }

@@ -1,0 +1,326 @@
+// The same mixer feeds the raylib stream and the offline recorder. Limit
+// voices per kind: 500 deaths in one frame should make a dense crackle.
+import c
+import std::mem
+import std::math
+
+const LIMITS: [18]usize = [16, 2, 2, 2, 3, 1, 1, 2, 1, 1, 1, 3, 1, 2, 3, 2, 3, 5]
+const ECHO: usize = 15876
+const BLOCK: usize = 2048
+
+struct Voice {
+    kind: i32 = -1,
+    pos: f64 = 0.0,
+    rate: f32 = 0.0,
+    left: f32 = 0.0,
+    right: f32 = 0.0,
+    delay: i32 = 0,
+    age: u64 = 0,
+}
+
+struct Mixer {
+    sounds: List<List<f32>>,
+    voices: [48]Voice,
+    echo: List<[2]f32>,
+    stream: c::AudioStream,
+    buffer: List<f32>,
+    live: bool = false,
+    age: u64 = 0,
+    at: usize = 0,
+    beat: f64 = 0.0,
+    step: usize = 0,
+    scene: i32 = 0,
+    tension: f32 = 0.0,
+    charge: f32 = 0.0,
+    slow: f32 = 0.0,
+    mute: bool = false,
+    music: bool = true,
+    sound: bool = true,
+    gain: f32 = 0.0,
+    limit: f32 = 1.0,
+    drone_p: f32 = 0.0,
+    drone_lp: f32 = 0.0,
+    rise_p: f32 = 0.0,
+    rg: f32 = 0.0,
+    hush: f32 = 0.0,
+    duck: f32 = 0.0,
+    bright: f32 = 0.0,
+    lpl: f32 = 0.0,
+    lpr: f32 = 0.0,
+    hgs: f32 = 1.0,
+    gm: f32 = 1.0,
+    gs: f32 = 1.0,
+    master: f32 = 1.0,
+}
+
+fn Mixer.new() Mixer {
+    return Mixer{
+        sounds: bank(),
+        voices: [48]Voice.filled(Voice{ .. }),
+        echo: List<[2]f32>.filled(ECHO, [0.0, 0.0]),
+        stream: c::AudioStream.zero(),
+        buffer: List<f32>.filled(BLOCK * 2, 0.0),
+        ..
+    }
+}
+
+#c(thread_bound)
+fn (m: mut Mixer)->open() {
+    m.voices = [48]Voice.filled(Voice{ .. })
+    c::InitAudioDevice()
+    if !c::IsAudioDeviceReady() {
+        return
+    }
+    c::SetAudioStreamBufferSizeDefault(i32(BLOCK))
+    let stream: c::AudioStream = c::LoadAudioStream(44100, 32, 2)
+    if !c::IsAudioStreamValid(stream) {
+        return
+    }
+    c::PlayAudioStream(stream)
+    m.stream = stream
+    m.live = true
+}
+
+#c(thread_bound)
+fn (m: mut Mixer)->pump() {
+    if !m.live {
+        return
+    }
+    let stream: c::AudioStream = mem::replace(mut m.stream, c::AudioStream.zero())
+    for _ in 0..<2 {
+        if !c::IsAudioStreamProcessed(stream) {
+            break
+        }
+        m->mix(BLOCK)
+        c::UpdateAudioStream(stream, m.buffer, i32(BLOCK))
+    }
+    m.stream = stream
+}
+
+#c(thread_bound)
+fn (m: mut Mixer)->close() {
+    if !m.live {
+        return
+    }
+    let stream: c::AudioStream = mem::replace(mut m.stream, c::AudioStream.zero())
+    c::UnloadAudioStream(stream)
+    c::CloseAudioDevice()
+    m.live = false
+}
+
+fn (m: mut Mixer)->state(scene: i32, tension: f32, charge: f32, slow: f32) {
+    m.scene = scene
+    m.tension = tension
+    m.charge = charge
+    m.slow = slow
+}
+
+fn (m: mut Mixer)->play(kind: i32, gain: f32, rate: f32, pan: f32, delay: f32) {
+    var same: usize = 0
+    var oldest: usize = 0
+    var free: usize = m.voices.len()
+    var any: usize = 0
+    for i in 0..<m.voices.len() {
+        let v: Voice = m.voices[i]
+        if v.kind < 0 {
+            free = i
+            continue
+        }
+        if v.age < m.voices[any].age || m.voices[any].kind < 0 {
+            any = i
+        }
+        if v.kind == kind {
+            if same == 0 || v.age < m.voices[oldest].age {
+                oldest = i
+            }
+            same += 1
+        }
+    }
+    var index: usize = any
+    if same >= LIMITS[usize(kind)] {
+        index = oldest
+    } else if free < m.voices.len() {
+        index = free
+    }
+    let p: f32 = math::clamp(pan, -1.0, 1.0)
+    m.age += 1
+    m.voices[index] = Voice{
+        kind: kind,
+        rate: rate,
+        left: gain * math::sqrt(0.5 - 0.35 * p),
+        right: gain * math::sqrt(0.5 + 0.35 * p),
+        delay: i32(delay * SAMPLE_RATE),
+        age: m.age,
+        ..
+    }
+}
+
+#c(never_blocks)
+fn (m: mut Mixer)->kills(count: i32, percent: f32, pan: f32) {
+    let scale: [5]i32 = [0, 3, 5, 7, 10]
+    var n: usize = 1
+    if count >= 60 {
+        n = 4
+    } else if count >= 12 {
+        n = 3
+    } else if count >= 3 {
+        n = 2
+    }
+    for i in 0..<n {
+        let step: i32 = i32(percent * 0.20) + c::rand() % 3
+        let semi: f32 = f32(scale[usize(step % 5)] + 12 * (step / 5)) - 14.0
+        let delay: f32 = f32(i) / 60.0 / f32(n) + f32(c::rand() % 5) * 0.001
+        let position: f32 = pan + (f32(c::rand() % 100) - 50.0) / 90.0
+        m->play(
+            SND_POP,
+            (0.30 + 0.10 * c::log2f(1.0 + f32(count))) / math::sqrt(f32(n)),
+            c::powf(2, semi / 12.0),
+            position,
+            delay,
+        )
+    }
+}
+
+#c(never_blocks)
+fn (m: mut Mixer)->sequence() {
+    let roots: [4]i32 = [0, 0, -4, -2]
+    let bass: [16]i32 = [0, 9, 0, 0, 9, 0, 0, 3, 0, 9, 0, 0, 9, 0, 7, 5]
+    let arp: [8]i32 = [0, 7, 12, 15, 12, 19, 15, 24]
+    let s: usize = m.step
+    m.step += 1
+    if m.scene == 2 {
+        return
+    }
+    let q: usize = s % 16
+    let root: i32 = roots[(s / 16) % 4]
+    let herd: bool = m.scene == 1
+    let tension: f32 = m.tension
+    let e: f32 = choose(herd, 0.35 + 0.65 * tension, 0.25)
+    if q % 4 == 0 && herd {
+        m->play(SND_KICK, 0.55 + 0.3 * e, 1, 0, 0)
+        m.duck = 1.0
+    } else if q % 8 == 0 {
+        m->play(SND_KICK, 0.4, 1, 0, 0)
+        m.duck = 0.6
+    }
+    if bass[q] != 9 {
+        m->play(
+            SND_BASS,
+            0.30 + 0.28 * e,
+            c::powf(2, f32(root + bass[q] % 7 * flag(herd)) / 12.0),
+            0,
+            0,
+        )
+    }
+    if herd && (q % 4 == 2 || (tension > 0.45 && q % 2 == 1)) {
+        m->play(SND_HAT, 0.22 + 0.3 * tension, 1, choose(q % 4 == 2, 0.2, -0.4), 0)
+    }
+    if herd && tension > 0.25 && q % 8 == 4 {
+        m->play(SND_CLAP, 0.3 + 0.3 * tension, 1, 0, 0)
+    }
+    if (herd && (tension > 0.5 || q % 4 == 1)) || (!herd && q % 2 == 0) {
+        let semi: i32 = root + arp[(s * 3) % 8] + 12 * flag(tension > 0.8)
+        m->play(
+            SND_ARP,
+            choose(herd, 0.12 + 0.3 * tension, 0.13),
+            c::powf(2, f32(semi) / 12.0),
+            c::sinf(f32(s)) * 0.6,
+            0,
+        )
+    }
+}
+
+#c(never_blocks)
+fn (m: mut Mixer)->mix(frames: usize) {
+    let herd: bool = m.scene == 1
+    let chain: bool = m.scene == 2
+    let tension: f32 = m.tension
+    let charge: f32 = m.charge
+    let delta: f32 = (
+        (118.0 + 14.0 * choose(herd, tension, 0.0))
+        * (1.0 - 0.4 * m.slow)
+        / 60.0
+        * 4.0
+        / SAMPLE_RATE
+    )
+    for f in 0..<frames {
+        m.beat += f64(delta)
+        if m.beat >= 1.0 {
+            m.beat -= 1.0
+            m->sequence()
+        }
+        var l: f32 = 0.0
+        var r: f32 = 0.0
+        var ml: f32 = 0.0
+        var mr: f32 = 0.0
+        for v in mut m.voices {
+            if v.kind < 0 {
+                continue
+            }
+            if v.delay > 0 {
+                v.delay -= 1
+                continue
+            }
+            let k: usize = usize(v.pos)
+            let data: []f32 = m.sounds[usize(v.kind)]
+            if k + 1 >= data.len() {
+                v.kind = -1
+                continue
+            }
+            let fr: f32 = f32(v.pos - f64(k))
+            let x: f32 = data[k] * (1.0 - fr) + data[k + 1] * fr
+            v.pos += f64(v.rate)
+            if v.kind >= SND_KICK {
+                ml += x * v.left
+                mr += x * v.right
+            } else {
+                l += x * v.left
+                r += x * v.right
+            }
+        }
+        // The drone opens up with tension; the riser follows the charge.
+        m.drone_p += 55.0 / SAMPLE_RATE
+        if m.drone_p >= 1000.0 {
+            m.drone_p -= 1000.0
+        }
+        let want: f32 = choose(herd, 0.10 + 0.24 * tension, choose(chain, 0.10, 0.08))
+        let dr: f32 = saw(m.drone_p) + saw(m.drone_p * 1.5 + 0.3) + saw(m.drone_p * 1.006)
+        m.drone_lp += (dr * want - m.drone_lp) * (0.006 + 0.05 * tension * tension)
+        m.rise_p += (90.0 + 520.0 * charge * charge) / SAMPLE_RATE
+        if m.rise_p > 1000.0 {
+            m.rise_p -= 1000.0
+        }
+        m.rg += (choose(charge > 0.01 && herd, 0.05 + 0.13 * charge, 0.0) - m.rg) * 0.002
+        let rise: f32 = (saw(m.rise_p) + c::sinf(TAU * m.rise_p * 2.0)) * m.rg
+        m.duck *= 0.99985
+        let mg: f32 = choose(m.hush > 0.0 || chain, 0.0, choose(herd, 1.0, 0.75))
+        m.gain += (mg - m.gain) * choose(mg < m.gain, 0.01, 0.0004)
+        m.bright += (choose(m.slow > 0.3, 0.06, 1.0) - m.bright) * 0.0005
+        m.lpl += (ml * m.gain - m.lpl) * m.bright
+        m.lpr += (mr * m.gain - m.lpr) * m.bright
+        let dg: f32 = (1.0 - 0.5 * m.duck) * choose(m.hush > 0.0, 0.0, 1.0)
+        var hg: f32 = 1.0
+        if m.hush > 0.0 {
+            m.hush -= 1.0 / SAMPLE_RATE
+            hg = 0.12
+        }
+        m.hgs += (hg - m.hgs) * choose(hg < m.hgs, 0.02, 0.2)
+        m.gm += (choose(m.music, 1.0, 0.0) - m.gm) * 0.002
+        m.gs += (choose(m.sound, 1.0, 0.0) - m.gs) * 0.002
+        l = (l + rise) * m.hgs * m.gs + (m.lpl + m.drone_lp * dg * m.hgs) * m.gm
+        r = (r + rise) * m.hgs * m.gs + (m.lpr + m.drone_lp * dg * m.hgs) * m.gm
+        let echo: [2]f32 = m.echo[m.at]
+        m.echo[m.at] = [l * 0.20 + echo[1] * 0.36, r * 0.20 + echo[0] * 0.36]
+        m.at = (m.at + 1) % ECHO
+        l += echo[0] * m.hgs
+        r += echo[1] * m.hgs
+        let pk: f32 = math::max(math::abs(l), math::abs(r)) * m.limit
+        if pk > 0.82 {
+            m.limit *= 0.82 / pk
+        }
+        m.limit += (1.0 - m.limit) * 0.00004
+        m.master += (choose(m.mute, 0.0, 1.0) - m.master) * 0.003
+        m.buffer[f * 2] = c::tanhf(l * m.limit) * 0.95 * m.master
+        m.buffer[f * 2 + 1] = c::tanhf(r * m.limit) * 0.95 * m.master
+    }
+}

@@ -25,7 +25,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;
 #load{position:fixed;inset:0;display:grid;place-content:center;gap:18px;background:#02040a;color:#7f9ec7;font:500 13px/1.5 system-ui,sans-serif;text-align:center;transition:opacity .35s}
 #load.done{opacity:0;pointer-events:none}
 #bar{width:min(240px,60vw);height:2px;background:#12203a;overflow:hidden}
-#bar i{display:block;height:100%;width:0;background:#59ebff;box-shadow:0 0 12px #59ebff;transition:width .2s}
+#bar i{display:block;height:100%;width:40%;background:#59ebff;box-shadow:0 0 12px #59ebff}
+@media (prefers-reduced-motion:no-preference){#load:not(.done) #bar i{animation:wake 1s ease-in-out infinite alternate}}
+@keyframes wake{to{transform:translateX(150%)}}
 #made{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:500 12px system-ui,sans-serif;color:#a9bddb;opacity:0;text-decoration:none;transition:opacity .3s,color .2s;pointer-events:none;padding:8px;display:flex;align-items:center;gap:7px;letter-spacing:.02em}
 #full{position:fixed;right:max(14px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));font:24px system-ui;color:#a9bddb;background:none;border:none;cursor:pointer;opacity:0;pointer-events:none}
 #made svg{width:18px;height:18px;display:block}
@@ -44,6 +46,24 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;
 <button id="full" aria-label="Toggle fullscreen" type="button">⛶</button>
 <button id="share" type="button" aria-live="polite">SHARE RESULT</button>
 <a id="made" href="https://kovalang.org" target="_blank" rel="noopener"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M14 11H24V20L14 30V11ZM14 34L24 44V53H14V34ZM38 11H52L33.5 29.5L26.5 22.5L38 11ZM26.5 41.5L33.5 34.5L52 53H38L26.5 41.5Z"/><path fill="#E8452C" d="M17 32L24 25L31 32L24 39L17 32Z"/></svg>Built with Kova</a>
-<script type="module" src="app.js"></script>
+<script type="module">
+const load = document.getElementById('load');
+function fail(message) {
+  if (!document.getElementById('msg')) return;
+  load.classList.remove('done');
+  load.textContent = message;
+}
+if (!globalThis.WebAssembly?.Suspending || !WebAssembly.promising) {
+  fail('Kovageddon needs WebAssembly JSPI. Please try a newer browser.');
+} else {
+  const stopped = () => fail('Kovageddon stopped working. Reload the page to try again.');
+  window.addEventListener('error', stopped);
+  window.addEventListener('unhandledrejection', stopped);
+  document.getElementById('canvas').addEventListener('webglcontextcreationerror', () => {
+    fail('Kovageddon needs WebGL 2, which this browser or graphics driver does not offer.');
+  });
+  import('./app.js').catch(stopped);
+}
+</script>
 </body>
 </html>

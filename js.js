@@ -6,16 +6,6 @@ new URLSearchParams(location.search).forEach(function (v, k) {
     args.push('--' + k, v);
   else if (['auto', 'title', 'touch', 'pad', 'no-intro', 'fps'].includes(k)) args.push('--' + k);
 });
-function fail(text) {
-  $('load').classList.remove('done');
-  $('bar').style.display = 'none';
-  $('msg').textContent = text;
-}
-window.addEventListener('error', () => fail('Kovageddon stopped working. Reload the page to try again.'));
-window.addEventListener('unhandledrejection', () =>
-  fail('Kovageddon stopped working. Reload the page to try again.'),
-);
-
 /** @returns {string[]} */
 export function options() {
   return args;

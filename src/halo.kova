@@ -89,7 +89,7 @@ fn (r: mut Renderer)->draw_halos(v: View) {
         return
     }
     c::glUseProgram(r.programs.halo)
-    c::glUniformMatrix4fv(r.u->loc(r.programs.halo, "u_vp"), 1, c::GL_FALSE, r.lens.vp)
+    c::glUniformMatrix4fv(r.uniforms->loc(r.programs.halo, "u_vp"), 1, c::GL_FALSE, r.lens.vp)
     c::glBindVertexArray(r.vao_halo)
     c::glBindBuffer(c::GL_ARRAY_BUFFER, r.vbo_halo)
     c::buffer_data(c::GL_ARRAY_BUFFER, r.halos.len() * 4, r.halos, c::GL_STREAM_DRAW)

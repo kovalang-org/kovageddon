@@ -125,40 +125,43 @@ fn (v: Scores).store() bool {
 }
 
 // Another tab may have raised a score. Only add what hasn't been saved.
-fn (a: mut App)->save() {
-    if a.opts.offline() || a.opts.at.len() > 0 || a.opts.auto_play || a.opts.bench > 0 {
+fn (app: mut App)->save() {
+    if app.opts.offline() || app.opts.at.len() > 0 || app.opts.auto_play || app.opts.bench > 0 {
         return
     }
     var v: ?Scores = Scores.load()
     if v == null {
         return
     }
-    if a.best_stage > v.stage || (a.best_stage == v.stage && f64(a.best_pct) > v.percent) {
-        v.stage = a.best_stage
-        v.percent = f64(a.best_pct)
+    if (
+        app.records.best_stage > v.stage
+        || (app.records.best_stage == v.stage && f64(app.records.best_pct) > v.percent)
+    ) {
+        v.stage = app.records.best_stage
+        v.percent = f64(app.records.best_pct)
     }
-    v.average = math::max(v.average, f64(a.best_average))
-    v.total += a.zen_unsaved
-    v.best = math::max(v.best, a.zen_best)
-    if a.off_new {
-        v.off = 8 | a.off
+    v.average = math::max(v.average, f64(app.records.best_average))
+    v.total += app.zen_unsaved
+    v.best = math::max(v.best, app.records.zen_best)
+    if app.off_new {
+        v.off = 8 | app.menu.off
     }
     if !v.store() {
         return
     }
     if v.off != 0 {
-        a.off = v.off & 7
+        app.menu.off = v.off & 7
     }
-    a.off_new = false
-    a.best_stage = v.stage
-    a.best_pct = f32(v.percent)
-    a.best_average = f32(v.average)
-    a.zen_total = v.total
-    a.zen_unsaved = 0.0
-    a.zen_best = v.best
+    app.off_new = false
+    app.records.best_stage = v.stage
+    app.records.best_pct = f32(v.percent)
+    app.records.best_average = f32(v.average)
+    app.records.zen_total = v.total
+    app.zen_unsaved = 0.0
+    app.records.zen_best = v.best
 }
 
-fn (a: mut App)->keep() {
-    a.zen_best = math::max(a.zen_best, f64(a.zen_seen))
-    a->save()
+fn (app: mut App)->keep() {
+    app.records.zen_best = math::max(app.records.zen_best, f64(app.zen_seen))
+    app->save()
 }

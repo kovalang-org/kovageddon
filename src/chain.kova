@@ -215,7 +215,5 @@ fn (g: mut Game)->conclude() {
     g.best[at] = math::max(before, share)
     if share >= STAGE[at].target {
         g.flash = 0.5
-    } else {
-        g->emit(EventKind.GameOver, g.player.x, g.player.y, 1.0)
     }
 }

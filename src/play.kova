@@ -35,24 +35,24 @@ pub fn desktop(args: []String, io: std::Io) {
         return
     }
     opts.open_window()
-    var a: App = App.new(own opts, io)
-    a->save()
-    a.sound_set()
-    if a.opts.bench > 0 {
-        a->bench()
-    } else if a.opts.offline() {
-        a->record()
+    var app: App = App.new(own opts, io)
+    app->save()
+    app.sound_set()
+    if app.opts.bench > 0 {
+        app->bench()
+    } else if app.opts.offline() {
+        app->record()
     } else {
         var mixer = Mixer.new()
-        a.audio->open(mut mixer)
-        a->loop()
-        a.audio->close()
+        app.audio->open(mut mixer)
+        app->loop()
+        app.audio->close()
     }
     c::CloseWindow()
 }
 
 #c(thread_bound)
-fn (a: mut App)->loop() {
+fn (app: mut App)->loop() {
     var last: f64 = now_ms()
     for !c::WindowShouldClose() {
         let t: f64 = now_ms()
@@ -64,12 +64,12 @@ fn (a: mut App)->loop() {
             c::ToggleBorderlessWindowed()
         }
         let dt: f32 = math::min(f32(ms) / 1000.0, 0.1)
-        a->update(dt, f32(w) / f32(c::GetScreenWidth()), f32(h) / f32(c::GetScreenHeight()))
+        app->update(dt, f32(w) / f32(c::GetScreenWidth()), f32(h) / f32(c::GetScreenHeight()))
         if w > 0 && h > 0 {
-            a->draw_frame(w, h, dt, false)
+            app->draw_frame(w, h, dt, false)
         }
         c::SwapScreenBuffer()
         c::PollInputEvents()
-        a->adapt(ms)
+        app->adapt(ms)
     }
 }

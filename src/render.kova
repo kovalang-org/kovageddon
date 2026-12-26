@@ -15,7 +15,7 @@ struct Renderer {
     screen: Surface,
     other: Surface,
     lens: Lens,
-    u: Uniforms = Uniforms{ .. },
+    uniforms: Uniforms = Uniforms{ .. },
     vao_shape: u32 = 0,
     vao_quad: u32 = 0,
     vao_halo: u32 = 0,
@@ -132,21 +132,21 @@ fn (r: Renderer).count(k: usize) f32 {
 
 #c(thread_bound)
 fn (r: mut Renderer)->common_maps(p: u32, v: View) {
-    r.u->texture(p, "u_light", 0, r.light_t.tex)
-    r.u->texture(p, "u_trail", 1, r.trail_tex.tex)
-    r.u->texture(p, "u_wave", 2, r.waves[usize(math::max(0, r.wave_at))].tex)
-    r.u->scalar(p, "u_half", v.arena * 1.12 + 2.0)
+    r.uniforms->texture(p, "u_light", 0, r.light_t.tex)
+    r.uniforms->texture(p, "u_trail", 1, r.trail_tex.tex)
+    r.uniforms->texture(p, "u_wave", 2, r.waves[usize(math::max(0, r.wave_at))].tex)
+    r.uniforms->scalar(p, "u_half", v.arena * 1.12 + 2.0)
     c::glActiveTexture(c::GL_TEXTURE0)
 }
 
 #c(thread_bound)
 fn (r: mut Renderer)->scene_uniforms(p: u32, v: View) {
     c::glUseProgram(p)
-    c::glUniformMatrix4fv(r.u->loc(p, "u_vp"), 1, c::GL_FALSE, r.lens.vp)
-    r.u->triple(p, "u_eye", r.lens.eye)
-    r.u->scalar(p, "u_time", v.time)
-    r.u->scalar(p, "u_px", r.lens.px_world)
-    r.u->scalar(p, "u_arena", v.arena)
+    c::glUniformMatrix4fv(r.uniforms->loc(p, "u_vp"), 1, c::GL_FALSE, r.lens.vp)
+    r.uniforms->triple(p, "u_eye", r.lens.eye)
+    r.uniforms->scalar(p, "u_time", v.time)
+    r.uniforms->scalar(p, "u_px", r.lens.px_world)
+    r.uniforms->scalar(p, "u_arena", v.arena)
 }
 
 #c(thread_bound)
@@ -154,7 +154,7 @@ fn (r: mut Renderer)->draw_shapes(mirror: bool, v: View) {
     let p: u32 = r.programs.shape
     r->scene_uniforms(p, v)
     r->common_maps(p, v)
-    r.u->scalar(p, "u_mirror", choose(mirror, 1.0, 0.0))
+    r.uniforms->scalar(p, "u_mirror", choose(mirror, 1.0, 0.0))
     c::glBindVertexArray(r.vao_shape)
     for k in 0..<KINDS {
         let mesh: MeshRange = r.mesh[k]

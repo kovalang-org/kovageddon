@@ -11,7 +11,7 @@ import std::time
 import swarm
 
 const FRAME: f32 = 0.016667
-const ROOM: usize = 200000
+const ROOM: usize = 20000
 
 fn arg(args: []String, at: usize, standard: u32) u32 {
     if at < args.len() {
@@ -225,7 +225,7 @@ fn (h: mut Hands)->move(g: mut swarm::Game, t: f64, x: mut f32, y: mut f32) u32 
 
 // Times whole bot stages, one step a frame.
 fn bench(io: std::Io) !std::IoError {
-    var out = List<f32>.filled(ROOM, 0.0)
+    var out: List<swarm::Sprite> = swarm::Sprite.buffer(ROOM)
     try stdout::print("stage,steps,mean_ms,p99_ms,worst_ms,instances_ms,most_instances\n", io)
     for stage in 1..=u32(8) {
         var times = List<f64>.new()
@@ -246,7 +246,7 @@ fn bench(io: std::Io) !std::IoError {
                 let n: u64 = u64(g.instances(mut out))
                 let c: std::Instant = time::monotonic(io)
                 draw += f64((c - b) / 1ns) / 1e6
-                most = math::max(most, n / 10)
+                most = math::max(most, n)
                 // Slow motion skips steps; count only the frames that made one.
                 if g.metrics().elapsed > before {
                     times->push(f64((b - a) / 1ns) / 1e6)

@@ -51,7 +51,6 @@ enum EventKind implements std::Equality {
     Hurt,
     Dash,
     Chain,
-    GameOver,
     Wave,
     Start,
     Result,

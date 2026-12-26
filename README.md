@@ -7,6 +7,15 @@
 - **Challenge mode**: get through 8 stages, what's your highscore?
 - **Zen mode**: endless blasting through procedurally generated swarms.
 
+## Follow a frame
+
+Start in [`src/update.kova`](src/update.kova). Both the desktop loop (`play.kova`) and the browser (`page.kova`) call `App.update`, then `App.draw_frame`.
+
+- `controls.kova` turns keys, gamepads and pointers into `Controls`. `Game.frame` in `swarm.kova` advances the simulation in fixed steps.
+- `view.kova` exposes the simulation as `Metrics` and `Sprite`s. Sound and blast effects consume the same batch of `Event`s. `blast.kova` packs sprites and particles for the GPU.
+- `draw.kova` sets the camera and updates the score counter. `hud.kova` selects what to draw; see `hud_menu`, `hud_intro`, `hud_score` and `hud_picture` for individual screens and the share image.
+- `Renderer.frame` in `passes.kova` shows the order of the GL passes, from the light and trail maps to the final composite.
+
 ## Build
 
 The simulation, renderer, controls and [audio mixer](AUDIO.md) are written in [Kova](https://github.com/kovalang-org/kova). Desktop and browser share the code in [`src/`](src), including the [GLSL shaders](src/shaders). [raylib](https://www.raylib.com) provides the window, input and audio stream. [`js.js`](js.js) connects the page to the browser, including touch input, local scores, fullscreen and sharing.

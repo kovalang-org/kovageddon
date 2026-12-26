@@ -3,21 +3,40 @@ import std
 import std::random
 import std::math
 
+struct MenuState {
+    title_choice: i32 = 0,
+    pause_choice: i32 = 0,
+    off: i32 = 0,
+    muted: bool = false,
+    paused: bool = false,
+}
+
+struct Records {
+    best_stage: i32 = 0,
+    best_pct: f32 = 0.0,
+    best_average: f32 = 0.0,
+    zen_total: f64 = 0.0,
+    zen_best: f64 = 0.0,
+    new_best: bool = false,
+}
+
 struct App {
     opts: Options,
     game: Game,
     zen_seeds: Rng,
     show: Presentation,
     audio: Audio,
-    hud: Metrics,
-    inst: List<f32>,
+    metrics: Metrics,
+    menu: MenuState = MenuState{ .. },
+    records: Records = Records{ .. },
+    sprites: List<Sprite>,
     draw: List<f32>,
     web: PageInput = PageInput{ .. },
     corner: [3]f32 = [0, 0, 0],
     times: IntroTimes,
     rank: List<f32> = List<f32>.new(),
     growing: List<bool> = List<bool>.new(),
-    inst_n: usize = 0,
+    sprite_count: usize = 0,
     draw_n: usize = 0,
     foes: i32 = 0,
     time: f32 = 0.0,
@@ -25,10 +44,8 @@ struct App {
     drain: f32 = 0.0,
     flash: f32 = 0.0,
     flash_gap: f32 = 0.0,
-    phase: ?Phase = null,
+    previous_phase: ?Phase = null,
     phase_t: f32 = 0.0,
-    paused: bool = false,
-    muted: bool = false,
     fire_lock: bool = false,
     dash_lock: bool = false,
     start_t: f32 = 0.0,
@@ -51,20 +68,14 @@ struct App {
     detail: f32 = 1.0,
     view_w: i32 = 0,
     view_h: i32 = 0,
-    best_stage: i32 = 0,
-    best_pct: f32 = 0.0,
-    new_best: bool = false,
     cpu_ms: f64 = 0.0,
     frame_ms: f64 = 0.0,
     game_ms: f64 = 0.0,
     frames: usize = 0,
     fps_on: bool = false,
     fresh: bool = false,
-    choice: i32 = 0,
     nav: i32 = 0,
     corner_t: f32 = 0.0,
-    pick: i32 = 0,
-    off: i32 = 0,
     sent: u32 = 0,
     kept: bool = false,
     away: bool = false,
@@ -72,14 +83,11 @@ struct App {
     off_new: bool = false,
     focused: bool = false,
     hand: bool = false,
-    zen_total: f64 = 0.0,
     zen_unsaved: f64 = 0.0,
-    zen_best: f64 = 0.0,
     zen_before: f64 = 0.0,
     zen_seen: f32 = 0.0,
-    best_average: f32 = 0.0,
     last: f64 = 0.0,
-    shown: ?Phase = null,
+    notified_phase: ?Phase = null,
     frozen: bool = false,
     description: String = "",
     rate: Rate = Rate{ .. },
@@ -98,47 +106,41 @@ fn App.new(opts: own Options, io: std::Io) App {
         }
         game->start_zen(initial, opts.zen)
     }
-    let hud: Metrics = game.metrics()
-    var a = App{
+    let metrics: Metrics = game.metrics()
+    var app = App{
         opts: own opts,
         game: own game,
         zen_seeds: seeds,
         show: Presentation.new(u32.wrap(seed) +% 1),
         audio: Audio{ stream: c::AudioStream.zero(), .. },
-        hud: hud,
-        inst: List<f32>.filled(MAX_INST * 10, 0.0),
+        metrics: metrics,
+        sprites: Sprite.buffer(MAX_INST),
         draw: List<f32>.filled((MAX_INST + 8000) * STRIDE, 0.0),
         times: stage_times(false),
         ..
     }
-    a.device = a.opts.device
-    a.fps_on = a.opts.fps
-    a.quality = a.opts.quality
-    a.fresh = a.hud.zen
-    return a
+    app.device = app.opts.device
+    app.fps_on = app.opts.fps
+    app.quality = app.opts.quality
+    app.fresh = app.metrics.zen
+    return app
 }
 
-fn (a: mut App)->zen_begin(seed: u64, round: u32) {
-    a.game->start_zen(seed, math::max(1, round))
-    a.zen_seen = 0.0
-    a.fresh = true
-}
-
-fn (a: mut App)->zen_count() {
-    let phase: Phase = a.hud.phase
-    if !a.hud.zen || (phase != Phase.Chain && phase != Phase.Cleared) {
-        a.zen_seen = 0.0
-        a.zen_before = a.zen_best
+fn (app: mut App)->zen_count() {
+    let phase: Phase = app.metrics.phase
+    if !app.metrics.zen || (phase != Phase.Chain && phase != Phase.Cleared) {
+        app.zen_seen = 0.0
+        app.zen_before = app.records.zen_best
         return
     }
-    let chain: f32 = a.hud.score.chain
-    if chain > a.zen_seen {
-        a.zen_total += f64(chain - a.zen_seen)
-        a.zen_unsaved += f64(chain - a.zen_seen)
-        a.zen_seen = chain
+    let chain: f32 = app.metrics.score.chain
+    if chain > app.zen_seen {
+        app.records.zen_total += f64(chain - app.zen_seen)
+        app.zen_unsaved += f64(chain - app.zen_seen)
+        app.zen_seen = chain
     }
     if phase == Phase.Cleared {
-        a.zen_best = math::max(a.zen_best, f64(chain))
+        app.records.zen_best = math::max(app.records.zen_best, f64(chain))
     }
 }
 

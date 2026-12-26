@@ -25,13 +25,13 @@ struct View {
 // During the intro, drift in from a view of the entire disc. On short
 // portrait screens the camera also lifts to clear the words below it.
 #c(never_blocks)
-fn (a: mut App)->wide_view(v: mut View, zoom: f32, w: f32, h: f32) {
-    let t: f32 = a.times.all - a.intro
-    let k: f32 = clamp01((t - a.times.push) / (a.times.all - a.times.push))
-    if a.intro > 0.0 {
-        a.wide_from = 1.0 - k * k * k * (k * (6.0 * k - 15.0) + 10.0)
+fn (app: mut App)->wide_view(view: mut View, zoom: f32, w: f32, h: f32) {
+    let t: f32 = app.times.all - app.intro
+    let k: f32 = clamp01((t - app.times.push) / (app.times.all - app.times.push))
+    if app.intro > 0.0 {
+        app.wide_from = 1.0 - k * k * k * (k * (6.0 * k - 15.0) + 10.0)
     }
-    let amount: f32 = a.wide_from * a.wide
+    let amount: f32 = app.wide_from * app.wide
     let aspect: f32 = w / h
     let upright: bool = h > w * 1.1
     let hu: f32 = h / math::min(h / 100.0, w / 82.0)
@@ -42,13 +42,13 @@ fn (a: mut App)->wide_view(v: mut View, zoom: f32, w: f32, h: f32) {
             2.03 * hu / (hu - INTRO_TOP - INTRO_BELOW - 23.0),
         )
     }
-    let all: f32 = v.arena * size
-    let far: f32 = math::max(44.0, 36.0 / aspect) / all * (1.0 + 0.03 * math::min(t, a.times.all))
-    v.zoom *= c::powf(far / zoom, amount)
-    v.cam_x = v.cam_x * (1.0 - amount) - choose(upright, 0.0, 0.175 * all * aspect) * amount
-    v.cam_y = v.cam_y * (1.0 - amount) - 0.05 * v.arena * amount
+    let all: f32 = view.arena * size
+    let far: f32 = math::max(44.0, 36.0 / aspect) / all * (1.0 + 0.03 * math::min(t, app.times.all))
+    view.zoom *= c::powf(far / zoom, amount)
+    view.cam_x = view.cam_x * (1.0 - amount) - choose(upright, 0.0, 0.175 * all * aspect) * amount
+    view.cam_y = view.cam_y * (1.0 - amount) - 0.05 * view.arena * amount
     if upright {
-        v.cam_y -= (
+        view.cam_y -= (
             math::max(
                 0.0,
                 0.515 + 1.015 / size - (math::min(hu * 0.5 + 42.0, hu - INTRO_BELOW) - 2.0) / hu,
@@ -60,142 +60,142 @@ fn (a: mut App)->wide_view(v: mut View, zoom: f32, w: f32, h: f32) {
 }
 
 #c(never_blocks)
-fn (a: mut App)->view(w: i32, h: i32, dt: f32) View {
-    var v = View{ .. }
-    let phase: Phase = a.hud.phase
-    let res: bool = phase.result()
-    let bench: bool = a.opts.bench > 0
-    let zoom: f32 = choose(bench, 0.42, a.hud.scene.cam_zoom)
-    let jolt: f32 = choose((a.off & OFF_SHAKE) != 0, 0.0, 1.0)
-    let to: f32 = choose(phase == Phase.Title, 0.62, choose(a.paused, 0.35, choose(res, 0.50, 1.0)))
-    a.dim += (to - a.dim) * (1.0 - c::expf(-dt * 4.0))
-    let fx: FxOut = a.show.blasts.output
-    v.cam_x = choose(bench, 0.0, a.hud.scene.cam_x)
-    v.cam_y = choose(bench, 0.0, a.hud.scene.cam_y)
-    v.zoom = zoom * (1.0 + jolt * (0.085 * fx.punch - choose(a.breath > 0.0, 0.02, 0.0)))
-    v.arena = a.arena()
-    if a.wide > 0.001 {
-        a->wide_view(mut v, zoom, f32(w), f32(h))
+fn (app: mut App)->view(w: i32, h: i32, dt: f32) View {
+    var view = View{ .. }
+    let phase: Phase = app.metrics.phase
+    let result: bool = phase.result()
+    let bench: bool = app.opts.bench > 0
+    let zoom: f32 = choose(bench, 0.42, app.metrics.scene.cam_zoom)
+    let jolt: f32 = choose((app.menu.off & OFF_SHAKE) != 0, 0.0, 1.0)
+    let to: f32 = choose(
+        phase == Phase.Title,
+        0.62,
+        choose(app.menu.paused, 0.35, choose(result, 0.50, 1.0)),
+    )
+    app.dim += (to - app.dim) * (1.0 - c::expf(-dt * 4.0))
+    let fx: FxOut = app.show.blasts.output
+    view.cam_x = choose(bench, 0.0, app.metrics.scene.cam_x)
+    view.cam_y = choose(bench, 0.0, app.metrics.scene.cam_y)
+    view.zoom = zoom * (1.0 + jolt * (0.085 * fx.punch - choose(app.breath > 0.0, 0.02, 0.0)))
+    view.arena = app.arena()
+    if app.wide > 0.001 {
+        app->wide_view(mut view, zoom, f32(w), f32(h))
     }
     // Move the action down during a chain to leave room for the counter.
-    a.lift += (
-        (choose(phase == Phase.Chain, 1.0, choose(res, 0.5, 0.0)) - a.lift)
+    app.lift += (
+        (choose(phase == Phase.Chain, 1.0, choose(result, 0.5, 0.0)) - app.lift)
         * (1.0 - c::expf(-dt * 3.0))
     )
-    v.cam_y += a.lift * 44.0 / v.zoom * 0.085
-    if a.opts.look[0] > 0.0 {
-        v.zoom *= a.opts.look[0]
-        v.cam_x += a.opts.look[1] * 44.0 / v.zoom
-        v.cam_y += a.opts.look[2] * 44.0 / v.zoom
-        v.pitch = a.opts.look[3]
+    view.cam_y += app.lift * 44.0 / view.zoom * 0.085
+    if app.opts.look[0] > 0.0 {
+        view.zoom *= app.opts.look[0]
+        view.cam_x += app.opts.look[1] * 44.0 / view.zoom
+        view.cam_y += app.opts.look[2] * 44.0 / view.zoom
+        view.pitch = app.opts.look[3]
     }
-    v.shake = choose(a.breath > 0.0, 0.0, jolt * clamp01(a.hud.scene.shake + 0.5 * fx.punch))
-    v.time = a.time
-    v.dt = choose(
-        a.breath > 0.0 || a.paused,
+    view.shake = choose(
+        app.breath > 0.0,
         0.0,
-        dt * math::clamp(a.hud.scene.time_scale, 0.05, 1.0),
+        jolt * clamp01(app.metrics.scene.shake + 0.5 * fx.punch),
     )
-    v.flash = a.flash
-    v.ca = 0.004 * a.flash + 0.006 * fx.punch + 0.02 * fx.hurt
-    v.dim = a.dim
-    v.hurt = fx.hurt * 0.22
-    v.drain = a.drain * 0.92
-    v.danger = choose(phase == Phase.Herd, a.hud.player.danger * choose(a.hud.zen, 0.5, 1.0), 0.0)
-    for i in 0..<a.inst_n {
-        if a.inst[i * 10 + 5] == 0.0 {
-            v.player_x = a.inst[i * 10]
-            v.player_y = a.inst[i * 10 + 1]
-            v.player_on = true
-            break
-        }
+    view.time = app.time
+    view.dt = choose(
+        app.breath > 0.0 || app.menu.paused,
+        0.0,
+        dt * math::clamp(app.metrics.scene.time_scale, 0.05, 1.0),
+    )
+    view.flash = app.flash
+    view.ca = 0.004 * app.flash + 0.006 * fx.punch + 0.02 * fx.hurt
+    view.dim = app.dim
+    view.hurt = fx.hurt * 0.22
+    view.drain = app.drain * 0.92
+    view.danger = choose(
+        phase == Phase.Herd,
+        app.metrics.player.danger * choose(app.metrics.zen, 0.5, 1.0),
+        0.0,
+    )
+    if app.sprite_count > 0 && app.sprites[0].kind == KIND_PLAYER {
+        view.player_x = app.sprites[0].x
+        view.player_y = app.sprites[0].y
+        view.player_on = true
     }
-    return v
+    return view
 }
 
 #c(never_blocks)
-fn (a: mut App)->lettering(w: i32, h: i32, dt: f32) {
+fn (app: mut App)->lettering(w: i32, h: i32, dt: f32) {
     let hud = Hud{
         w: w,
         h: h,
-        device: a.device,
-        kept: a.kept,
-        card: a.opts.card,
-        time: a.time,
-        safe_left: a.web.safe_left,
-        safe_top: a.web.safe_top,
-        stick: a.web.stick,
-        menu: MenuState{
-            title_choice: a.choice,
-            pause_choice: a.pick,
-            off: a.off,
-            muted: a.muted,
-            paused: a.paused,
+        device: app.device,
+        kept: app.kept,
+        card: app.opts.card,
+        time: app.time,
+        safe_left: app.web.safe_left,
+        safe_top: app.web.safe_top,
+        stick: app.web.stick,
+        menu: app.menu,
+        records: app.records,
+        intro: Introduction{
+            active: app.intro > 0.0,
+            foes: app.foes,
+            elapsed: app.times.all - app.intro,
         },
-        records: Records{
-            best_stage: a.best_stage,
-            best_pct: a.best_pct,
-            best_average: a.best_average,
-            zen_total: a.zen_total,
-            zen_best: a.zen_best,
-            new_best: a.new_best,
-        },
-        intro: Introduction{ active: a.intro > 0.0, foes: a.foes, elapsed: a.times.all - a.intro },
     }
     var fps = ""
-    if a.fps_on {
-        fps = a.rate.caption(a.quality)
+    if app.fps_on {
+        fps = app.rate.caption(app.quality)
     }
-    a.show.ink.accent = a.show.world.accent()
-    a.show.ink.counter->update(hud, a.hud, choose(a.paused, 0.0, dt))
-    a.show.ink->hud_build(hud, a.hud, a.times, fps)
-    if a.show.ink.counter.just_passed {
-        a.audio.play(SND_TARGET, 0.75, 1, 0, 0)
-        a.show.blasts.output.punch = math::max(a.show.blasts.output.punch, 0.45)
+    app.show.ink.accent = app.show.world.accent()
+    app.show.ink.counter->update(hud, app.metrics, choose(app.menu.paused, 0.0, dt))
+    app.show.ink->hud_build(hud, app.metrics, app.times, fps)
+    if app.show.ink.counter.just_passed {
+        app.audio.play(SND_TARGET, 0.75, 1, 0, 0)
+        app.show.blasts.output.punch = math::max(app.show.blasts.output.punch, 0.45)
     }
 }
 
 #c(thread_bound)
-fn (a: mut App)->draw_frame(w: i32, h: i32, dt: f32, image: bool) {
-    let v: View = a->view(w, h, dt)
-    if a.opts.bench == 0 {
-        a.show.picture.lettering.accent = a.show.world.accent()
-        let pixels: ?List<u8> = a.show.picture->step(
-            mut a.show.renderer,
-            a.show.world,
-            a.show.blasts.output,
-            a.hud,
-            a.zen_total,
-            a.draw[..<(a.draw_n * STRIDE)],
-            v,
+fn (app: mut App)->draw_frame(w: i32, h: i32, dt: f32, image: bool) {
+    let view: View = app->view(w, h, dt)
+    if app.opts.bench == 0 {
+        app.show.picture.lettering.accent = app.show.world.accent()
+        let pixels: ?List<u8> = app.show.picture->step(
+            mut app.show.renderer,
+            app.show.world,
+            app.show.blasts.output,
+            app.metrics,
+            app.records.zen_total,
+            app.draw[..<(app.draw_n * STRIDE)],
+            view,
             dt,
         )
         if pixels != null {
             if PAGE {
                 js::picture(pixels, f64(PICTURE_W), f64(PICTURE_H))
             } else {
-                a->result_picture(pixels)
+                app->result_picture(pixels)
             }
         }
     }
-    a.view_w = w
-    a.view_h = h
-    a.show.ink.strokes->keep_first(0)
-    if a.opts.bench == 0 {
-        a->lettering(w, h, dt)
+    app.view_w = w
+    app.view_h = h
+    app.show.ink.strokes->keep_first(0)
+    if app.opts.bench == 0 {
+        app->lettering(w, h, dt)
     }
-    let r: mut Renderer = mut a.show.renderer
-    r.timed = a.opts.perf
-    if r.screen->resize(w, h, a.quality, r.hdr) {
-        a.description = r.screen.describe(r.hdr)
+    let renderer: mut Renderer = mut app.show.renderer
+    renderer.timed = app.opts.perf
+    if renderer.screen->resize(w, h, app.quality, renderer.hdr) {
+        app.description = renderer.screen.describe(renderer.hdr)
     }
-    r.lens = Lens.look(v, f32(w), f32(h), f32(r.screen.sh))
-    r->frame(
-        v,
-        a.draw[..<(a.draw_n * STRIDE)],
-        a.show.ink.strokes,
-        a.show.world,
-        mut a.show.blasts.output,
+    renderer.lens = Lens.look(view, f32(w), f32(h), f32(renderer.screen.sh))
+    renderer->frame(
+        view,
+        app.draw[..<(app.draw_n * STRIDE)],
+        app.show.ink.strokes,
+        app.show.world,
+        mut app.show.blasts.output,
         image,
         false,
     )

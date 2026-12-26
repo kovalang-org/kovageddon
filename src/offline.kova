@@ -29,59 +29,59 @@ fn png(name: String, pixels: []u8, w: i32, h: i32) {
     }
 }
 
-fn (a: mut App)->result_picture(pixels: []u8) {
-    if a.opts.result == "" || (a.opts.at.len() > 0 && a.time < a.opts.at[0]) {
+fn (app: mut App)->result_picture(pixels: []u8) {
+    if app.opts.result == "" || (app.opts.at.len() > 0 && app.time < app.opts.at[0]) {
         return
     }
-    png(a.opts.result, pixels, PICTURE_W, PICTURE_H)
+    png(app.opts.result, pixels, PICTURE_W, PICTURE_H)
     say(
-        "${a.opts.result}  t=${a.time:.2} phase ${a.hud.phase.code()} stage ${a.hud.stage} percent ${a.hud.score.percent:.1} chain ${a.hud.score.chain:.0} palette ${a.hud.palette} kept ${a.show.picture.keeps} times",
+        "${app.opts.result}  t=${app.time:.2} phase ${app.metrics.phase.code()} stage ${app.metrics.stage} percent ${app.metrics.score.percent:.1} chain ${app.metrics.score.chain:.0} palette ${app.metrics.palette} kept ${app.show.picture.keeps} times",
     )
-    a.opts.result = ""
+    app.opts.result = ""
 }
 
-fn (a: App).shot(at: f32) {
-    var path: String = a.opts.shot.clone()
-    let dot: ?std::Cut = a.opts.shot.cut_last(".")
-    if a.opts.at.len() > 1 && dot != null {
+fn (app: App).shot(at: f32) {
+    var path: String = app.opts.shot.clone()
+    let dot: ?std::Cut = app.opts.shot.cut_last(".")
+    if app.opts.at.len() > 1 && dot != null {
         path = "${dot.before}-${at:05.2}.${dot.after}"
     }
-    png(path, a.show.renderer.screen.pixels(0), a.opts.w, a.opts.h)
+    png(path, app.show.renderer.screen.pixels(0), app.opts.w, app.opts.h)
     say(
-        "${path}  t=${at:.2} phase ${a.hud.phase.code()} stage ${a.hud.stage} enemies ${a.hud.enemies} percent ${a.hud.score.percent:.1} palette ${a.hud.palette} style ${a.hud.style} drawn ${a.draw_n} hash ${a.game.world_hash():016x}",
+        "${path}  t=${at:.2} phase ${app.metrics.phase.code()} stage ${app.metrics.stage} enemies ${app.metrics.enemies} percent ${app.metrics.score.percent:.1} palette ${app.metrics.palette} style ${app.metrics.style} drawn ${app.draw_n} hash ${app.game.world_hash():016x}",
     )
 }
 
 #c(thread_bound)
-fn (a: mut App)->record() {
-    let w: i32 = a.opts.w
-    let h: i32 = a.opts.h
-    if a.opts.result != "" {
+fn (app: mut App)->record() {
+    let w: i32 = app.opts.w
+    let h: i32 = app.opts.h
+    if app.opts.result != "" {
         for i in 0..<108000 {
-            a->update(STEP, 1.0, 1.0)
-            if a.hud.phase.result() || a.hud.phase == Phase.Chain || i % 60 == 0 {
-                a->draw_frame(w, h, STEP, true)
+            app->update(STEP, 1.0, 1.0)
+            if app.metrics.phase.result() || app.metrics.phase == Phase.Chain || i % 60 == 0 {
+                app->draw_frame(w, h, STEP, true)
             }
-            if a.opts.result == "" {
+            if app.opts.result == "" {
                 break
             }
         }
         return
     }
     var end: f32 = 10.0
-    if a.opts.at.len() > 0 {
-        end = a.opts.at[a.opts.at.len() - 1]
+    if app.opts.at.len() > 0 {
+        end = app.opts.at[app.opts.at.len() - 1]
     }
     let frames: usize = usize(c::roundf(math::max(0.0, end) * 60.0))
-    if a.opts.frames != "" {
-        let dir: ?ptr::CString = ptr::CString.from(a.opts.frames.clone())
+    if app.opts.frames != "" {
+        let dir: ?ptr::CString = ptr::CString.from(app.opts.frames.clone())
         if dir != null {
             c::MakeDirectory(dir)
         }
     }
-    let name: ?ptr::CString = ptr::CString.from(a.opts.wav.clone())
+    let name: ?ptr::CString = ptr::CString.from(app.opts.wav.clone())
     var wav: ?Ptr<c::FILE> = null
-    if a.opts.wav != "" && name != null {
+    if app.opts.wav != "" && name != null {
         wav = c::fopen(name, "wb")
     }
     if wav != null {
@@ -102,16 +102,16 @@ fn (a: mut App)->record() {
         c::fwrite(header, 4, 11, wav)
     }
     var mixer = Mixer.new()
-    a.audio.enabled = wav != null
+    app.audio.enabled = wav != null
     var peak: f32 = 0.0
     var next: usize = 0
     var profile = Profile{ .. }
     for i in 1..<(frames + 1) {
         let start: f64 = now_ms()
-        a->update(STEP, 1.0, 1.0)
-        a->draw_frame(w, h, STEP, true)
-        if a.opts.perf {
-            profile->sample(a, now_ms() - start)
+        app->update(STEP, 1.0, 1.0)
+        app->draw_frame(w, h, STEP, true)
+        if app.opts.perf {
+            profile->sample(app, now_ms() - start)
         }
         if wav != null {
             var pcm: [1470]i16 = [1470]i16.filled(0)
@@ -123,24 +123,24 @@ fn (a: mut App)->record() {
             }
             c::fwrite(pcm, 4, 735, wav)
         }
-        if a.opts.frames != "" {
-            png("${a.opts.frames}/${i:05}.png", a.show.renderer.screen.pixels(0), w, h)
+        if app.opts.frames != "" {
+            png("${app.opts.frames}/${i:05}.png", app.show.renderer.screen.pixels(0), w, h)
         }
         for (
-            a.opts.shot != ""
-            && next < a.opts.at.len()
-            && f32(i) >= c::roundf(a.opts.at[next] * 60.0)
+            app.opts.shot != ""
+            && next < app.opts.at.len()
+            && f32(i) >= c::roundf(app.opts.at[next] * 60.0)
         ) {
-            a.shot(a.opts.at[next])
+            app.shot(app.opts.at[next])
             next += 1
         }
     }
     if wav != null {
         c::fclose(wav)
-        say("${a.opts.wav}: ${f64(frames)/60.0:.1} s, peak ${peak:.3}")
+        say("${app.opts.wav}: ${f64(frames)/60.0:.1} s, peak ${peak:.3}")
     }
-    if a.opts.perf {
+    if app.opts.perf {
         profile->report()
     }
-    say("game ${a.game_ms:.2} ms a frame (recent average); ${a.description}")
+    say("game ${app.game_ms:.2} ms a frame (recent average); ${app.description}")
 }

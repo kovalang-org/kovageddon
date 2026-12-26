@@ -16,23 +16,6 @@ struct Hud {
     intro: Introduction,
 }
 
-struct MenuState {
-    title_choice: i32,
-    pause_choice: i32,
-    off: i32,
-    muted: bool,
-    paused: bool,
-}
-
-struct Records {
-    best_stage: i32,
-    best_pct: f32,
-    best_average: f32,
-    zen_total: f64,
-    zen_best: f64,
-    new_best: bool,
-}
-
 struct Introduction {
     active: bool,
     foes: i32,

@@ -28,27 +28,26 @@ struct Reveal {
 
 // Light up the pack in one sweep, starting just past its widest gap.
 #c(never_blocks)
-fn (a: mut App)->intro_begin() {
-    let zen: bool = a.hud.zen
-    a.times = stage_times(zen)
-    a.intro = a.times.all
-    a.wide = 1.0
-    a.start_t = 0.0
-    a.tick = 0.0
-    a.foes = 0
+fn (app: mut App)->intro_begin() {
+    let zen: bool = app.metrics.zen
+    app.times = stage_times(zen)
+    app.intro = app.times.all
+    app.wide = 1.0
+    app.start_t = 0.0
+    app.tick = 0.0
+    app.foes = 0
     var bins: [72]usize = [72]usize.filled(0)
     var order = List<Reveal>.new()
-    a.rank = List<f32>.filled(a.inst_n, 0.0)
-    a.growing = List<bool>.filled(a.inst_n, false)
-    for i in 0..<a.inst_n {
-        let j: usize = i * 10
-        if !foe(u32(a.inst[j + 5])) {
+    app.rank = List<f32>.filled(app.sprite_count, 0.0)
+    app.growing = List<bool>.filled(app.sprite_count, false)
+    for i, sprite in app.sprites[..<app.sprite_count] {
+        if !foe(sprite.kind) {
             continue
         }
-        let angle: f32 = c::atan2f(a.inst[j + 1], a.inst[j]) / TAU + 0.5
+        let angle: f32 = c::atan2f(sprite.y, sprite.x) / TAU + 0.5
         order->push(Reveal{ index: i, angle: angle })
         bins[usize(angle * 72.0) % 72] += 1
-        a.growing[i] = a.inst[j + 4] < 0.3
+        app.growing[i] = sprite.scale < 0.3
     }
     var best: usize = 0
     var start: usize = 0
@@ -70,67 +69,66 @@ fn (a: mut App)->intro_begin() {
         return x.angle < y.angle
     })
     for i in 0..<order.len() {
-        a.rank[order[i].index] = f32(i) / f32(order.len())
+        app.rank[order[i].index] = f32(i) / f32(order.len())
     }
-    a.audio.play(SND_TITLE, choose(zen, 0.40, 0.85), 1, 0, 0)
-    a.show.blasts.output.punch = math::max(a.show.blasts.output.punch, 0.3)
+    app.audio.play(SND_TITLE, choose(zen, 0.40, 0.85), 1, 0, 0)
+    app.show.blasts.output.punch = math::max(app.show.blasts.output.punch, 0.3)
 }
 
 #c(never_blocks)
-fn (a: mut App)->intro_end() {
-    a.intro = 0.0
-    a.phase_t = 0.0
-    a.audio.play(SND_DROP, choose(a.hud.zen, 0.45, 0.8), 1, 0, 0)
-    a.show.blasts.output.punch = math::max(a.show.blasts.output.punch, 0.5)
+fn (app: mut App)->intro_end() {
+    app.intro = 0.0
+    app.phase_t = 0.0
+    app.audio.play(SND_DROP, choose(app.metrics.zen, 0.45, 0.8), 1, 0, 0)
+    app.show.blasts.output.punch = math::max(app.show.blasts.output.punch, 0.5)
 }
 
 #c(never_blocks)
-fn (a: mut App)->intro_show() {
-    let steps: f32 = c::roundf(a.hud.elapsed * 60.0)
+fn (app: mut App)->intro_show() {
+    let steps: f32 = c::roundf(app.metrics.elapsed * 60.0)
     var grow: f32 = 1.0
     if steps >= 1.0 && steps < 20.0 {
         grow = 20.0 / steps
     }
-    let t: f32 = a.times.all - a.intro
-    let run: f32 = clamp01((t - a.times.count) / (a.times.counted - a.times.count))
+    let t: f32 = app.times.all - app.intro
+    let run: f32 = clamp01((t - app.times.count) / (app.times.counted - app.times.count))
     let at: f32 = run * run * (3.0 - 2.0 * run)
     var seen: usize = 0
     var all: usize = 0
-    for i in 0..<a.inst_n {
-        let j: usize = i * 10
-        if !foe(u32(a.inst[j + 5])) {
+    for i, sprite in mut app.sprites[..<app.sprite_count] {
+        if !foe(sprite.kind) {
             continue
         }
-        if i < a.growing.len() && a.growing[i] {
-            a.inst[j + 2] *= grow
-            a.inst[j + 4] *= grow
+        if i < app.growing.len() && app.growing[i] {
+            sprite.z *= grow
+            sprite.scale *= grow
         }
         all += 1
-        if a.intro <= 0.0 {
+        if app.intro <= 0.0 {
             continue
         }
-        if at < 1.0 && a.rank[i] >= at {
-            a.inst[j + 4] = 0.0
-            a.inst[j + 9] = 0.0
+        if at < 1.0 && app.rank[i] >= at {
+            sprite.scale = 0.0
+            sprite.glow = 0.0
             continue
         }
         seen += 1
-        let age: f32 = (at - a.rank[i]) + math::max(0.0, t - a.times.counted) * 2.0
+        let age: f32 = (at - app.rank[i]) + math::max(0.0, t - app.times.counted) * 2.0
         let k: f32 = c::expf(-age * 9.0)
-        a.inst[j + 4] *= 1.0 + 0.9 * k
-        a.inst[j + 9] += 1.5 * k + 0.45 * clamp01(a.intro / 0.5)
+        sprite.scale *= 1.0 + 0.9 * k
+        sprite.glow += 1.5 * k + 0.45 * clamp01(app.intro / 0.5)
     }
-    if a.intro <= 0.0 {
+    if app.intro <= 0.0 {
         return
     }
-    let enemies: f32 = f32(a.hud.enemies)
-    a.foes = i32(enemies)
+    let enemies: f32 = f32(app.metrics.enemies)
+    app.foes = i32(enemies)
     if seen < all {
-        a.foes = i32(f64(enemies) * f64(seen) / f64(all))
+        app.foes = i32(f64(enemies) * f64(seen) / f64(all))
     }
-    if a.foes > 0 && f32(a.foes) < enemies && a.time >= a.tick {
-        let k: f32 = f32(a.foes) / enemies
-        a.audio.play(SND_TICK, 0.30 + 0.25 * k, 1.0 + 0.8 * k, 0.5 * k - 0.25, 0)
-        a.tick = a.time + 0.042
+    if app.foes > 0 && f32(app.foes) < enemies && app.time >= app.tick {
+        let k: f32 = f32(app.foes) / enemies
+        app.audio.play(SND_TICK, 0.30 + 0.25 * k, 1.0 + 0.8 * k, 0.5 * k - 0.25, 0)
+        app.tick = app.time + 0.042
     }
 }

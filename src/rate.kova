@@ -32,9 +32,9 @@ fn (r: Rate).caption(quality: i32) String {
     return text
 }
 
-fn (a: mut App)->adapt(ms: f64) {
-    let chain: bool = a.hud.phase == Phase.Chain
-    let r: mut Rate = mut a.rate
+fn (app: mut App)->adapt(ms: f64) {
+    let chain: bool = app.metrics.phase == Phase.Chain
+    let r: mut Rate = mut app.rate
     r.t += ms
     r.worst = math::max(r.worst, ms)
     r.frames += 1
@@ -59,7 +59,7 @@ fn (a: mut App)->adapt(ms: f64) {
     } else {
         r.over = 0
     }
-    if a.opts.fixed || ms > 250.0 {
+    if app.opts.fixed || ms > 250.0 {
         return
     }
     if chain != r.was {
@@ -70,8 +70,8 @@ fn (a: mut App)->adapt(ms: f64) {
         r.n = 0
         r.settle = math::max(r.settle, 3)
     }
-    a.quality = r.level[k]
-    a.detail = 1.0 - 0.15 * f32(a.quality)
+    app.quality = r.level[k]
+    app.detail = 1.0 - 0.15 * f32(app.quality)
     if r.settle > 0 {
         r.settle -= 1
         return

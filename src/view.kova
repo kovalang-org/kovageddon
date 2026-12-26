@@ -1,25 +1,24 @@
 import std::math
 
-const ROW: usize = 10
+// The player, if visible, comes first. Only Blasts.track packs these for the GPU.
+const KIND_PLAYER: u32 = 0
+const KIND_SPARK: u32 = 4
+const KIND_RING: u32 = 5
+const KIND_CHARGE: u32 = 7
 
-// Writes whole rows until the buffer is full.
-fn add_row(
-    out: mut []f32,
-    n: usize,
-    x: f32,
-    y: f32,
-    z: f32,
-    angle: f32,
-    scale: f32,
-    kind: f32,
-    tint: Tint,
-    glow: f32,
-) usize {
-    if out.len() - n < ROW {
-        return n
-    }
-    out[n..<(n + ROW)] = [x, y, z, angle, scale, kind, tint.r, tint.g, tint.b, glow]
-    return n + ROW
+pub struct Sprite {
+    x: f32 = 0,
+    y: f32 = 0,
+    z: f32 = 0,
+    angle: f32 = 0,
+    scale: f32 = 0,
+    kind: u32 = KIND_PLAYER,
+    tint: Tint = BLACK,
+    glow: f32 = 0,
+}
+
+pub fn Sprite.buffer(count: usize) List<Sprite> {
+    return List<Sprite>.filled(count, Sprite{ .. })
 }
 
 // Good to about a hundredth of a radian, plenty for a sprite and much faster than the real one.
@@ -46,7 +45,7 @@ fn (g: Game).behind() f32 {
     return (1.0 - math::min(f32(g.owed) / f32(g.cost), 1.0)) * STEP
 }
 
-pub fn (g: Game).instances(out: mut []f32) usize {
+pub fn (g: Game).instances(out: mut []Sprite) usize {
     var n: usize = 0
     let back: f32 = g.behind()
     let p: Player = g.player
@@ -61,26 +60,54 @@ pub fn (g: Game).instances(out: mut []f32) usize {
         } else {
             glow = 1.2 + p.charge
         }
-        n = add_row(mut out, n, px, py, 0.7, heading(p.face_x, p.face_y), 0.85, 0.0, tint, glow)
+        if n == out.len() {
+            return n
+        }
+        out[n] = Sprite{
+            x: px,
+            y: py,
+            z: 0.7,
+            angle: heading(p.face_x, p.face_y),
+            scale: 0.85,
+            kind: KIND_PLAYER,
+            tint: tint,
+            glow: glow,
+        }
+        n += 1
         if p.charge > 0.0 || g.beat > 0 {
             let full: f32 = math::max(p.charge / CHARGE_TIME, g.loaded)
-            n = add_row(
-                mut out,
-                n,
-                px,
-                py,
-                0.1,
-                0.0,
-                blast_radius(full),
-                7.0,
-                tint.blend(wave_tint(g.palette, 0), full),
-                0.4 + full,
-            )
+            if n == out.len() {
+                return n
+            }
+            out[n] = Sprite{
+                x: px,
+                y: py,
+                z: 0.1,
+                angle: 0.0,
+                scale: blast_radius(full),
+                kind: KIND_CHARGE,
+                tint: tint.blend(wave_tint(g.palette, 0), full),
+                glow: 0.4 + full,
+            }
+            n += 1
         }
     }
     for r in g.fx.rings {
         let left: f32 = r.life / r.span
-        n = add_row(mut out, n, r.x, r.y, 0.2, 0.0, r.radius, 5.0, r.tint, r.strength * left)
+        if n == out.len() {
+            return n
+        }
+        out[n] = Sprite{
+            x: r.x,
+            y: r.y,
+            z: 0.2,
+            angle: 0.0,
+            scale: r.radius,
+            kind: KIND_RING,
+            tint: r.tint,
+            glow: r.strength * left,
+        }
+        n += 1
     }
     let hot = Tint{ r: 1.0, g: 0.95, b: 0.8 }
     for e in g.crowd.list[..<g.crowd.n] {
@@ -104,23 +131,38 @@ pub fn (g: Game).instances(out: mut []f32) usize {
         }
         let x: f32 = e.x - e.vx * back
         let y: f32 = e.y - e.vy * back
-        n = add_row(mut out, n, x, y, scale, heading(e.vx, e.vy), scale, f32(e.kind), tint, glow)
+        if n == out.len() {
+            return n
+        }
+        out[n] = Sprite{
+            x: x,
+            y: y,
+            z: scale,
+            angle: heading(e.vx, e.vy),
+            scale: scale,
+            kind: e.kind,
+            tint: tint,
+            glow: glow,
+        }
+        n += 1
     }
-    for p2 in g.fx.sparks {
-        let left: f32 = p2.life / p2.span
-        let angle: f32 = heading(p2.vx, p2.vy)
-        n = add_row(
-            mut out,
-            n,
-            p2.x - p2.vx * back,
-            p2.y - p2.vy * back,
-            p2.z,
-            angle,
-            p2.size * (0.3 + 0.7 * left),
-            4.0,
-            p2.tint,
-            2.0 * left,
-        )
+    for spark in g.fx.sparks {
+        let left: f32 = spark.life / spark.span
+        let angle: f32 = heading(spark.vx, spark.vy)
+        if n == out.len() {
+            return n
+        }
+        out[n] = Sprite{
+            x: spark.x - spark.vx * back,
+            y: spark.y - spark.vy * back,
+            z: spark.z,
+            angle: angle,
+            scale: spark.size * (0.3 + 0.7 * left),
+            kind: KIND_SPARK,
+            tint: spark.tint,
+            glow: 2.0 * left,
+        }
+        n += 1
     }
     return n
 }

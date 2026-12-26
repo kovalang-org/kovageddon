@@ -7,139 +7,152 @@ pub fn play(io: std::Io) {
     let args: List<String> = js::options()
     let opts: Options = Options.parse(args) ?? Options{ .. }
     opts.open_window()
-    var a: App = App.new(own opts, io)
+    var app: App = App.new(own opts, io)
     if js::reduced() {
-        a.off = OFF_SHAKE
+        app.menu.off = OFF_SHAKE
     }
-    a->save()
-    a.sound_set()
+    app->save()
+    app.sound_set()
     var mixer = Mixer.new()
     // Install raylib's gesture handlers before the first tap.
-    if a.opts.at.len() == 0 && a.opts.bench == 0 {
-        a.audio->open(mut mixer)
+    if app.opts.at.len() == 0 && app.opts.bench == 0 {
+        app.audio->open(mut mixer)
     }
     js::setup()
-    let fw: f64 = f64(a.opts.w * flag(a.opts.sized))
-    let fh: f64 = f64(a.opts.h * flag(a.opts.sized))
+    let fw: f64 = f64(app.opts.w * i32(app.opts.sized))
+    let fh: f64 = f64(app.opts.h * i32(app.opts.sized))
     for {
-        let frame: List<f32>!js::Error = js::nextFrame(fw, fh, a.corner, io)
+        let frame: List<f32>!js::Error = js::nextFrame(fw, fh, app.corner, io)
         if frame.error != null {
-            a.audio->close()
+            app.audio->close()
             return
         }
-        a.web = PageInput.read(frame)
-        if a.hidden != (frame[23] > 0.0) {
-            a.hidden = frame[23] > 0.0
-            a.away = a.hidden
-            a.sound_set()
-            a->pause_away()
-            if a.hidden {
-                a.stats()
+        app.web = PageInput.read(frame)
+        if app.hidden != (frame[23] > 0.0) {
+            app.hidden = frame[23] > 0.0
+            app.away = app.hidden
+            app.sound_set()
+            app->pause_away()
+            if app.hidden {
+                app.stats()
             }
         }
         if frame[24] > 0.0 {
-            a->keep()
+            app->keep()
         }
-        if !a.hidden {
-            a->page_frame(i32(frame[25]), i32(frame[26]))
+        if !app.hidden {
+            app->page_frame(i32(frame[25]), i32(frame[26]))
         }
     }
 }
 
 #c(thread_bound)
-fn (a: mut App)->page_frame(w: i32, h: i32) {
+fn (app: mut App)->page_frame(w: i32, h: i32) {
     let t: f64 = now_ms()
-    if a.last == 0.0 {
-        a.last = t
+    if app.last == 0.0 {
+        app.last = t
     }
-    let ms: f64 = t - a.last
-    a.last = t
-    if a.frozen {
+    let ms: f64 = t - app.last
+    app.last = t
+    if app.frozen {
         return
     }
-    let stepped: bool = a.opts.at.len() > 0
-    let dt: f32 = choose(stepped || a.opts.bench > 0, STEP, math::min(f32(ms) / 1000.0, 0.1))
+    let stepped: bool = app.opts.at.len() > 0
+    let dt: f32 = choose(stepped || app.opts.bench > 0, STEP, math::min(f32(ms) / 1000.0, 0.1))
     for _ in 0..<4 {
-        a->update(dt, 1.0, 1.0)
-        a->draw_frame(w, h, dt, false)
+        app->update(dt, 1.0, 1.0)
+        app->draw_frame(w, h, dt, false)
         if !stepped {
             break
         }
-        if a.time >= a.opts.at[0] - 0.001 {
-            a.frozen = true
+        if app.time >= app.opts.at[0] - 0.001 {
+            app.frozen = true
             break
         }
     }
-    if a.opts.bench > 0 {
+    if app.opts.bench > 0 {
         var px: [4]u8 = [0, 0, 0, 0]
         c::glReadPixels(0, 0, 1, 1, c::GL_RGBA, c::GL_UNSIGNED_BYTE, mut px)
     }
-    a.cpu_ms += (now_ms() - t - a.cpu_ms) * 0.05
-    a.frame_ms += (ms - a.frame_ms) * 0.05
-    a.frames += 1
-    let b: HudBox = pause_button(w, h, a.web.safe_left, a.web.safe_top)
-    let corner: bool = a.hud.phase.corner_shown(a.hud.zen, a.intro > 0.0, a.paused)
-    a.corner[0] = b.x + b.w * 0.5
-    a.corner[1] = b.y + b.h * 0.5
-    a.corner[2] = choose(corner, b.w * 0.66, 0.0)
-    if a.phase != a.shown {
-        a.shown = a.phase
+    app.cpu_ms += (now_ms() - t - app.cpu_ms) * 0.05
+    app.frame_ms += (ms - app.frame_ms) * 0.05
+    app.frames += 1
+    let b: HudBox = pause_button(w, h, app.web.safe_left, app.web.safe_top)
+    let corner: bool = app.metrics.phase.corner_shown(
+        app.metrics.zen,
+        app.intro > 0.0,
+        app.menu.paused,
+    )
+    app.corner[0] = b.x + b.w * 0.5
+    app.corner[1] = b.y + b.h * 0.5
+    app.corner[2] = choose(corner, b.w * 0.66, 0.0)
+    if app.previous_phase != app.notified_phase {
+        app.notified_phase = app.previous_phase
         let info: [7]f64 = [
-            f64((a.phase ?? Phase.Title).code()),
-            f64(a.hud.stage),
-            f64(a.hud.score.percent),
-            f64(flag(a.hud.zen)),
-            f64(a.hud.score.average),
-            a.zen_total,
-            a.zen_best,
+            app.phase_code(),
+            f64(app.metrics.stage),
+            f64(app.metrics.score.percent),
+            f64(i32(app.metrics.zen)),
+            f64(app.metrics.score.average),
+            app.records.zen_total,
+            app.records.zen_best,
         ]
         js::phase(info)
     }
-    if a.frames % 5 == 0 || a.frozen || ms >= 80.0 {
-        a.stats()
+    if app.frames % 5 == 0 || app.frozen || ms >= 80.0 {
+        app.stats()
     }
     if !stepped {
-        a->adapt(ms)
+        app->adapt(ms)
         c::PollInputEvents()
     }
 }
 
-fn (a: App).stats() {
+// A hidden page can request stats before the first update.
+fn (app: App).phase_code() f64 {
+    let phase: ?Phase = app.previous_phase
+    if phase != null {
+        return f64(phase.code())
+    }
+    return -1
+}
+
+fn (app: App).stats() {
     let data: [32]f64 = [
-        1000.0 / math::max(a.frame_ms, 0.01),
-        a.frame_ms,
-        a.cpu_ms,
-        a.game_ms,
-        f64(a.draw_n),
-        f64(a.time),
-        f64((a.phase ?? Phase.Title).code()),
-        f64(a.hud.stage),
-        f64(a.hud.score.percent),
-        f64(flag(a.frozen)),
-        f64(a.quality),
-        f64(a.ship_x),
-        f64(a.ship_y),
-        f64(a.intro),
-        f64(a.hud.time_left),
-        f64(a.hud.player.charge),
-        f64(a.hud.player.dash),
-        a.device.code(),
-        f64(flag(a.hud.zen)),
-        f64(a.hud.score.zen_kills),
-        a.zen_total,
-        a.zen_best,
-        f64(a.hud.palette),
-        f64(a.hud.style),
-        f64(a.hud.score.average),
-        f64(a.hud.next_in),
-        f64(a.choice),
-        f64(a.hud.swarm_size),
-        f64(a.hud.player.health),
-        f64(flag(a.paused)),
-        f64(a.pick),
-        f64(a.off),
+        1000.0 / math::max(app.frame_ms, 0.01),
+        app.frame_ms,
+        app.cpu_ms,
+        app.game_ms,
+        f64(app.draw_n),
+        f64(app.time),
+        app.phase_code(),
+        f64(app.metrics.stage),
+        f64(app.metrics.score.percent),
+        f64(i32(app.frozen)),
+        f64(app.quality),
+        f64(app.ship_x),
+        f64(app.ship_y),
+        f64(app.intro),
+        f64(app.metrics.time_left),
+        f64(app.metrics.player.charge),
+        f64(app.metrics.player.dash),
+        app.device.code(),
+        f64(i32(app.metrics.zen)),
+        f64(app.metrics.score.zen_kills),
+        app.records.zen_total,
+        app.records.zen_best,
+        f64(app.metrics.palette),
+        f64(app.metrics.style),
+        f64(app.metrics.score.average),
+        f64(app.metrics.next_in),
+        f64(app.menu.title_choice),
+        f64(app.metrics.swarm_size),
+        f64(app.metrics.player.health),
+        f64(i32(app.menu.paused)),
+        f64(app.menu.pause_choice),
+        f64(app.menu.off),
     ]
-    js::stats("${a.game.world_hash():016x}", a.description, data)
+    js::stats("${app.game.world_hash():016x}", app.description, data)
 }
 
 fn (device: Device).code() f64 {

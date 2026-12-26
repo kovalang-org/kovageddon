@@ -258,7 +258,7 @@ fn (m: mut Mixer)->sequence() {
         m->play(
             SND_BASS,
             0.30 + 0.28 * e,
-            c::powf(2, f32(root + bass[q] % 7 * flag(herd)) / 12.0),
+            c::powf(2, f32(root + bass[q] % 7 * i32(herd)) / 12.0),
             0,
             0,
         )
@@ -270,7 +270,7 @@ fn (m: mut Mixer)->sequence() {
         m->play(SND_CLAP, 0.3 + 0.3 * tension, 1, 0, 0)
     }
     if (herd && (tension > 0.5 || q % 4 == 1)) || (!herd && q % 2 == 0) {
-        let semi: i32 = root + arp[(s * 3) % 8] + 12 * flag(tension > 0.8)
+        let semi: i32 = root + arp[(s * 3) % 8] + 12 * i32(tension > 0.8)
         m->play(
             SND_ARP,
             choose(herd, 0.12 + 0.3 * tension, 0.13),

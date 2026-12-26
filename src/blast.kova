@@ -131,6 +131,13 @@ fn (r: mut Scatter)->range(lo: f32, hi: f32) f32 {
     return lo + (hi - lo) * r->unit()
 }
 
+struct ColourSample {
+    red: f32 = 0,
+    green: f32 = 0,
+    blue: f32 = 0,
+    weight: f32 = 0,
+}
+
 struct Blasts {
     random: Scatter,
     style: BlastStyle = BlastStyle{ .. },
@@ -140,14 +147,14 @@ struct Blasts {
     flames: List<Flame> = List<Flame>.new(),
     fronts: List<Front> = List<Front>.new(),
     previous: List<Motion> = List<Motion>.new(),
-    grid: List<[4]f32>,
+    grid: List<ColourSample>,
     output: FxOut,
 }
 
 fn Blasts.new(seed: u32) Blasts {
     return Blasts{
         random: Scatter{ state: (seed *% 2654435761) | 1 },
-        grid: List<[4]f32>.filled(64 * 64, [4]f32.filled(0.0)),
+        grid: List<ColourSample>.filled(64 * 64, ColourSample{ .. }),
         output: FxOut{ hit: [96]f32.filled(0.0), shock: [16]f32.filled(0.0), .. },
         ..
     }
@@ -163,17 +170,16 @@ fn colour_cell(x: f32, y: f32, arena: f32) ?usize {
     return usize(j * 64 + i)
 }
 
-fn (b: mut Blasts)->sample(rows: []f32, arena: f32) {
-    for cell in mut b.grid {
-        cell.* = [4]f32.filled(0.0)
+fn (blasts: mut Blasts)->sample(sprites: []Sprite, arena: f32) {
+    for cell in mut blasts.grid {
+        cell.* = ColourSample{ .. }
     }
-    for i in 0..<(rows.len() / 10) {
-        let row: []f32 = rows[(i * 10)..][..<10]
-        var weight: f32 = row[9]
-        match u32(row[5]) {
-            4 => {}
-            5 => {
-                if row[4] >= 6.0 {
+    for sprite in sprites {
+        var weight: f32 = sprite.glow
+        match sprite.kind {
+            KIND_SPARK => {}
+            KIND_RING => {
+                if sprite.scale >= 6.0 {
                     continue
                 }
                 weight *= 4.0
@@ -186,29 +192,29 @@ fn (b: mut Blasts)->sample(rows: []f32, arena: f32) {
             }
             _ => continue
         }
-        let index: ?usize = colour_cell(row[0], row[1], arena)
+        let index: ?usize = colour_cell(sprite.x, sprite.y, arena)
         if index != null {
-            let cell: mut [4]f32 = mut b.grid[index]
-            for j in 0..<3 {
-                cell[j] += row[6 + j] * weight
-            }
-            cell[3] += weight
+            let cell: mut ColourSample = mut blasts.grid[index]
+            cell.red += sprite.tint.r * weight
+            cell.green += sprite.tint.g * weight
+            cell.blue += sprite.tint.b * weight
+            cell.weight += weight
         }
     }
 }
 
-fn (b: Blasts).colour(x: f32, y: f32, arena: f32) [3]f32 {
+fn (blasts: Blasts).colour(x: f32, y: f32, arena: f32) [3]f32 {
     let index: ?usize = colour_cell(x, y, arena)
     if index != null {
-        let cell: [4]f32 = b.grid[index]
-        if cell[3] > 0.0 {
-            return [cell[0] / cell[3], cell[1] / cell[3], cell[2] / cell[3]]
+        let cell: ColourSample = blasts.grid[index]
+        if cell.weight > 0.0 {
+            return [cell.red / cell.weight, cell.green / cell.weight, cell.blue / cell.weight]
         }
     }
     return [1.0, 0.45, 0.15]
 }
 
-fn (b: mut Blasts)->ignite(
+fn (blasts: mut Blasts)->ignite(
     x: f32,
     y: f32,
     z: f32,
@@ -218,18 +224,18 @@ fn (b: mut Blasts)->ignite(
     colour: [3]f32,
     strength: f32,
 ) {
-    if b.flames.len() >= MAX_FLAMES {
+    if blasts.flames.len() >= MAX_FLAMES {
         return
     }
-    let rise: f32 = b.style.rise * (0.6 + 0.05 * f32(b.flames.len() % 16))
-    b.flames->push(
+    let rise: f32 = blasts.style.rise * (0.6 + 0.05 * f32(blasts.flames.len() % 16))
+    blasts.flames->push(
         Flame{
             x: x,
             y: y,
             z: z,
-            seed: b.random->unit(),
+            seed: blasts.random->unit(),
             size: size,
-            span: span * b.style.duration,
+            span: span * blasts.style.duration,
             delay: delay,
             colour: colour,
             strength: strength,
@@ -240,7 +246,7 @@ fn (b: mut Blasts)->ignite(
 }
 
 #c(never_blocks)
-fn (r: mut Scatter)->scatter(
+fn (random: mut Scatter)->scatter(
     bits: mut List<Debris>,
     limit: usize,
     count: usize,
@@ -253,23 +259,23 @@ fn (r: mut Scatter)->scatter(
     colour: [3]f32,
 ) {
     for _ in 0..<math::min(count, limit - bits.len()) {
-        let a: f32 = r->range(0.0, 6.2832)
-        let s: f32 = speed * r->range(0.35, 1.0)
-        let up: f32 = speed * r->range(0.35, 0.95)
+        let angle: f32 = random->range(0.0, 6.2832)
+        let horizontal: f32 = speed * random->range(0.35, 1.0)
+        let up: f32 = speed * random->range(0.35, 0.95)
         bits->push(
             Debris{
-                x: x + r->range(-0.3, 0.3),
-                y: y + r->range(-0.3, 0.3),
-                z: r->range(0.4, 1.0),
-                vx: s * c::cosf(a),
-                vy: s * c::sinf(a),
+                x: x + random->range(-0.3, 0.3),
+                y: y + random->range(-0.3, 0.3),
+                z: random->range(0.4, 1.0),
+                vx: horizontal * c::cosf(angle),
+                vy: horizontal * c::sinf(angle),
                 vz: up,
-                angle: a,
-                spin: r->range(-14.0, 14.0),
-                tilt: r->range(0.0, 6.0),
-                tumble: r->range(-14.0, 14.0),
-                size: size * r->range(0.6, 1.4),
-                span: span * r->range(0.6, 1.2),
+                angle: angle,
+                spin: random->range(-14.0, 14.0),
+                tilt: random->range(0.0, 6.0),
+                tumble: random->range(-14.0, 14.0),
+                size: size * random->range(0.6, 1.4),
+                span: span * random->range(0.6, 1.2),
                 colour: colour,
                 gravity: gravity,
                 ..
@@ -278,47 +284,57 @@ fn (r: mut Scatter)->scatter(
     }
 }
 
-fn (b: mut Blasts)->dent(x: f32, y: f32, radius: f32, strength: f32) {
-    let s: f32 = strength * b.style.dent
-    let n: usize = usize(b.output.hits)
+fn (blasts: mut Blasts)->dent(x: f32, y: f32, radius: f32, strength: f32) {
+    let s: f32 = strength * blasts.style.dent
+    let n: usize = usize(blasts.output.hits)
     for i in 0..<n {
         let at: usize = i * 4
-        let dx: f32 = b.output.hit[at] - x
-        let dy: f32 = b.output.hit[at + 1] - y
+        let dx: f32 = blasts.output.hit[at] - x
+        let dy: f32 = blasts.output.hit[at + 1] - y
         if dx * dx + dy * dy < 20.0 {
-            b.output.hit[at + 3] = math::min(b.output.hit[at + 3] + s * 0.35, 0.22 * b.style.dent)
+            blasts.output.hit[at + 3] = math::min(
+                blasts.output.hit[at + 3] + s * 0.35,
+                0.22 * blasts.style.dent,
+            )
             return
         }
     }
     if n < FX_HITS {
-        b.output.hit[n * 4] = x
-        b.output.hit[n * 4 + 1] = y
-        b.output.hit[n * 4 + 2] = radius
-        b.output.hit[n * 4 + 3] = s
-        b.output.hits += 1
+        blasts.output.hit[n * 4] = x
+        blasts.output.hit[n * 4 + 1] = y
+        blasts.output.hit[n * 4 + 2] = radius
+        blasts.output.hit[n * 4 + 3] = s
+        blasts.output.hits += 1
     }
 }
 
-fn (b: mut Blasts)->front(x: f32, y: f32, speed: f32, span: f32, strength: f32, colour: [3]f32) {
+fn (blasts: mut Blasts)->front(
+    x: f32,
+    y: f32,
+    speed: f32,
+    span: f32,
+    strength: f32,
+    colour: [3]f32,
+) {
     let f = Front{
         x: x,
         y: y,
         speed: speed,
         span: span,
-        strength: strength * b.style.shock,
+        strength: strength * blasts.style.shock,
         colour: colour,
         ..
     }
-    if b.fronts.len() < MAX_FRONTS {
-        b.fronts->push(f)
+    if blasts.fronts.len() < MAX_FRONTS {
+        blasts.fronts->push(f)
     } else {
-        b.fronts[0] = f
+        blasts.fronts[0] = f
     }
 }
 
 // Draw the random numbers in a fixed order, including the delay before the
 // offset, so a seed reproduces the desktop blast on the page too.
-fn (b: mut Blasts)->satellite(x: f32, y: f32, size: f32, colour: [3]f32, high: bool) {
+fn (blasts: mut Blasts)->satellite(x: f32, y: f32, size: f32, colour: [3]f32, high: bool) {
     let delay: f32
     let span: f32
     let scale: f32
@@ -326,101 +342,103 @@ fn (b: mut Blasts)->satellite(x: f32, y: f32, size: f32, colour: [3]f32, high: b
     let height: f32
     let strength: f32
     if high {
-        delay = b.random->range(0.06, 0.15)
-        span = b.random->range(0.25, 0.4)
-        scale = b.random->range(0.25, 0.45)
+        delay = blasts.random->range(0.06, 0.15)
+        span = blasts.random->range(0.25, 0.4)
+        scale = blasts.random->range(0.25, 0.45)
         distance = 0.7
         height = 0.5
         strength = 0.8
     } else {
-        delay = b.random->range(0.03, 0.09)
-        span = b.random->range(0.28, 0.45)
-        scale = b.random->range(0.35, 0.6)
+        delay = blasts.random->range(0.03, 0.09)
+        span = blasts.random->range(0.28, 0.45)
+        scale = blasts.random->range(0.35, 0.6)
         distance = 0.6
         height = 0.3
         strength = 0.9
     }
-    let dy: f32 = b.random->range(-1.0, 1.0) * size * distance
-    let dx: f32 = b.random->range(-1.0, 1.0) * size * distance
-    b->ignite(x + dx, y + dy, height, size * scale, span, delay, colour, strength)
+    let dy: f32 = blasts.random->range(-1.0, 1.0) * size * distance
+    let dx: f32 = blasts.random->range(-1.0, 1.0) * size * distance
+    blasts->ignite(x + dx, y + dy, height, size * scale, span, delay, colour, strength)
 }
 
-fn (b: mut Blasts)->burst(
+fn (blasts: mut Blasts)->burst(
     x: f32,
     y: f32,
-    s: f32,
+    strength: f32,
     colour: [3]f32,
     room: f32,
     share: f32,
     grow: f32,
 ) {
-    let style: BlastStyle = b.style
-    if b.random->unit() < share * 1.4 * style.fire && room > 0.05 {
-        let size: f32 = (1.55 + 1.6 * s * s) * b.random->range(0.8, 1.25) * grow
-        let span: f32 = b.random->range(0.34, 0.55)
-        b->ignite(x, y, 0.0, size, span, 0.0, colour, 1.0)
-        if b.random->unit() < 0.75 * room {
-            b->satellite(x, y, size, colour, false)
+    let style: BlastStyle = blasts.style
+    if blasts.random->unit() < share * 1.4 * style.fire && room > 0.05 {
+        let size: f32 = (1.55 + 1.6 * strength * strength) * blasts.random->range(0.8, 1.25) * grow
+        let span: f32 = blasts.random->range(0.34, 0.55)
+        blasts->ignite(x, y, 0.0, size, span, 0.0, colour, 1.0)
+        if blasts.random->unit() < 0.75 * room {
+            blasts->satellite(x, y, size, colour, false)
         }
-        if b.random->unit() < 0.5 * room {
-            b->satellite(x, y, size, colour, true)
+        if blasts.random->unit() < 0.5 * room {
+            blasts->satellite(x, y, size, colour, true)
         }
     }
-    let q: f32 = share * (1.0 - 0.6 * f32(b.shards.len()) / f32(MAX_SHARDS)) * 4.5 * style.shards
-    let shards: usize = usize(q + b.random->unit())
-    b.random->scatter(
-        mut b.shards,
+    let q: f32 = (
+        share * (1.0 - 0.6 * f32(blasts.shards.len()) / f32(MAX_SHARDS)) * 4.5 * style.shards
+    )
+    let shards: usize = usize(q + blasts.random->unit())
+    blasts.random->scatter(
+        mut blasts.shards,
         MAX_SHARDS,
         shards,
         x,
         y,
-        (11.0 + 8.0 * s) * style.speed,
-        0.19 + 0.12 * s,
+        (11.0 + 8.0 * strength) * style.speed,
+        0.19 + 0.12 * strength,
         style.speed,
         34.0,
         colour,
     )
-    let embers: usize = usize(share * 4.0 * style.embers + b.random->unit())
-    b.random->scatter(
-        mut b.embers,
+    let embers: usize = usize(share * 4.0 * style.embers + blasts.random->unit())
+    blasts.random->scatter(
+        mut blasts.embers,
         MAX_EMBERS,
         embers,
         x,
         y,
-        13.0 + 8.0 * s,
+        13.0 + 8.0 * strength,
         0.13,
         0.9 * style.lifetime,
         13.0 * style.gravity,
         colour,
     )
-    if b.random->unit() < share * 1.2 {
-        b->dent(x, y, 2.6, 0.045 + 0.07 * s)
+    if blasts.random->unit() < share * 1.2 {
+        blasts->dent(x, y, 2.6, 0.045 + 0.07 * strength)
     }
-    if style.rings && b.gap <= 0.0 && b.fronts.len() < MAX_FRONTS {
-        b->front(x, y, 30.0 + 10.0 * s, 0.6, 0.22 + 0.2 * s, colour)
-        b.gap = 0.16
+    if style.rings && blasts.gap <= 0.0 && blasts.fronts.len() < MAX_FRONTS {
+        blasts->front(x, y, 30.0 + 10.0 * strength, 0.6, 0.22 + 0.2 * strength, colour)
+        blasts.gap = 0.16
     }
 }
 
 #c(never_blocks)
-fn (b: mut Blasts)->detonate(x: f32, y: f32, s: f32, detail: f32) {
+fn (blasts: mut Blasts)->detonate(x: f32, y: f32, strength: f32, detail: f32) {
     let cyan: [3]f32 = [0.45, 0.9, 1.0]
     let amber: [3]f32 = [1.0, 0.62, 0.22]
     let white: [3]f32 = [1.0, 0.9, 0.7]
-    let q: f32 = 0.35 + 0.65 * s
-    b->ignite(x, y, 0.5, 6.5 * q + 1.5, 0.75, 0.0, amber, 1.15)
-    b->ignite(x, y, 0.8, 3.6 * q + 1.0, 0.5, 0.0, white, 1.2)
+    let q: f32 = 0.35 + 0.65 * strength
+    blasts->ignite(x, y, 0.5, 6.5 * q + 1.5, 0.75, 0.0, amber, 1.15)
+    blasts->ignite(x, y, 0.8, 3.6 * q + 1.0, 0.5, 0.0, white, 1.2)
     for j in 0..<9 {
-        let angle: f32 = f32(j) * 0.698 + b.random->range(-0.3, 0.3)
-        let d: f32 = 5.2 * q * b.random->range(0.6, 1.1)
-        let delay: f32 = b.random->range(0.02, 0.14)
-        let span: f32 = b.random->range(0.4, 0.7)
-        let size: f32 = b.random->range(1.6, 3.0) * q + 0.4
+        let angle: f32 = f32(j) * 0.698 + blasts.random->range(-0.3, 0.3)
+        let d: f32 = 5.2 * q * blasts.random->range(0.6, 1.1)
+        let delay: f32 = blasts.random->range(0.02, 0.14)
+        let span: f32 = blasts.random->range(0.4, 0.7)
+        let size: f32 = blasts.random->range(1.6, 3.0) * q + 0.4
         var colour: [3]f32 = amber
         if j % 3 == 0 {
             colour = cyan
         }
-        b->ignite(
+        blasts->ignite(
             x + d * c::cosf(angle),
             y + d * c::sinf(angle),
             0.3,
@@ -431,8 +449,8 @@ fn (b: mut Blasts)->detonate(x: f32, y: f32, s: f32, detail: f32) {
             1.0,
         )
     }
-    b.random->scatter(
-        mut b.embers,
+    blasts.random->scatter(
+        mut blasts.embers,
         MAX_EMBERS,
         usize(130.0 * detail * q) + 20,
         x,
@@ -443,8 +461,8 @@ fn (b: mut Blasts)->detonate(x: f32, y: f32, s: f32, detail: f32) {
         13.0,
         amber,
     )
-    b.random->scatter(
-        mut b.embers,
+    blasts.random->scatter(
+        mut blasts.embers,
         MAX_EMBERS,
         usize(50.0 * detail),
         x,
@@ -455,14 +473,14 @@ fn (b: mut Blasts)->detonate(x: f32, y: f32, s: f32, detail: f32) {
         13.0,
         cyan,
     )
-    b.output.hurt = 0.0
-    b->dent(x, y, 5.5, 0.55 * q)
-    b->front(x, y, 46.0, 0.95, 0.55 + 0.6 * s, white)
-    b.output.punch = 0.5 + 0.5 * s
-    b.output.burst = b.output.punch
+    blasts.output.hurt = 0.0
+    blasts->dent(x, y, 5.5, 0.55 * q)
+    blasts->front(x, y, 46.0, 0.95, 0.55 + 0.6 * strength, white)
+    blasts.output.punch = 0.5 + 0.5 * strength
+    blasts.output.burst = blasts.output.punch
 }
 
-fn (b: mut Blasts)->events(events: []Event, rows: []f32, arena: f32, detail: f32) {
+fn (blasts: mut Blasts)->events(events: []Event, sprites: []Sprite, arena: f32, detail: f32) {
     var kills: i32 = 0
     for event in events {
         if event.kind == EventKind.Kill {
@@ -470,33 +488,33 @@ fn (b: mut Blasts)->events(events: []Event, rows: []f32, arena: f32, detail: f32
         }
     }
     if kills > 0 {
-        b->sample(rows, arena)
+        blasts->sample(sprites, arena)
     }
     // A crowded frame gets fewer, larger blasts.
-    let room: f32 = 1.0 - f32(b.flames.len()) / f32(MAX_FLAMES)
+    let room: f32 = 1.0 - f32(blasts.flames.len()) / f32(MAX_FLAMES)
     let share: f32 = 14.0 / f32(math::max(kills, 14)) * (0.35 + 0.65 * detail)
     let grow: f32 = 1.0 + 0.35 * math::min(f32(kills) / 60.0, 1.6)
     for event in events {
         let x: f32 = event.x
         let y: f32 = event.y
-        let s: f32 = event.strength
+        let strength: f32 = event.strength
         match event.kind {
             EventKind.Kill => {
-                let colour: [3]f32 = b.colour(x, y, arena)
-                b->burst(x, y, s, colour, room, share, grow)
+                let colour: [3]f32 = blasts.colour(x, y, arena)
+                blasts->burst(x, y, strength, colour, room, share, grow)
             }
-            EventKind.Detonate => b->detonate(x, y, s, detail)
+            EventKind.Detonate => blasts->detonate(x, y, strength, detail)
             EventKind.Chain => {
-                let colour: [3]f32 = b.colour(x, y, arena)
-                b->front(x, y, 38.0, 0.7, 0.25 + 0.5 * s, colour)
-                b.output.punch = math::max(b.output.punch, 0.2 + 0.3 * s)
+                let colour: [3]f32 = blasts.colour(x, y, arena)
+                blasts->front(x, y, 38.0, 0.7, 0.25 + 0.5 * strength, colour)
+                blasts.output.punch = math::max(blasts.output.punch, 0.2 + 0.3 * strength)
             }
             EventKind.Hurt => {
-                b.output.hurt = 1.0
-                b->dent(x, y, 3.0, 0.2)
+                blasts.output.hurt = 1.0
+                blasts->dent(x, y, 3.0, 0.2)
             }
-            EventKind.Dash => b->dent(x, y, 2.0, 0.12)
-            _ => {}
+            EventKind.Dash => blasts->dent(x, y, 2.0, 0.12)
+            EventKind.Start, EventKind.Wave, EventKind.Result => {}
         }
     }
 }
@@ -535,13 +553,13 @@ fn step_debris(bits: mut List<Debris>, dt: f32, drag: f32) {
 }
 
 #c(never_blocks)
-fn (b: mut Blasts)->step(dt: f32, real: f32) {
-    step_debris(mut b.shards, dt, 0.9)
-    step_debris(mut b.embers, dt, 2.4)
-    b.gap -= dt
+fn (blasts: mut Blasts)->step(dt: f32, real: f32) {
+    step_debris(mut blasts.shards, dt, 0.9)
+    step_debris(mut blasts.embers, dt, 2.4)
+    blasts.gap -= dt
     var i: usize = 0
-    for i < b.flames.len() {
-        let f: mut Flame = mut b.flames[i]
+    for i < blasts.flames.len() {
+        let f: mut Flame = mut blasts.flames[i]
         if f.delay > 0.0 {
             f.delay -= dt
         } else {
@@ -549,81 +567,92 @@ fn (b: mut Blasts)->step(dt: f32, real: f32) {
             f.z += f.rise * dt
         }
         if f.age >= 1.0 {
-            let last: usize = b.flames.len() - 1
-            b.flames->swap(i, last)
-            b.flames->pop()
+            let last: usize = blasts.flames.len() - 1
+            blasts.flames->swap(i, last)
+            blasts.flames->pop()
         } else {
             i += 1
         }
     }
     i = 0
-    for i < b.fronts.len() {
-        let f: mut Front = mut b.fronts[i]
+    for i < blasts.fronts.len() {
+        let f: mut Front = mut blasts.fronts[i]
         f.age += dt
         let t: f32 = f.age / f.span
         if t >= 1.0 {
-            let last: usize = b.fronts.len() - 1
-            b.fronts->swap(i, last)
-            b.fronts->pop()
+            let last: usize = blasts.fronts.len() - 1
+            blasts.fronts->swap(i, last)
+            blasts.fronts->pop()
             continue
         }
         f.radius = 1.0 + f.speed * f.span * (1.0 - (1.0 - t) * (1.0 - t)) * 0.62
-        b.output.shock[4 * i] = f.x
-        b.output.shock[4 * i + 1] = f.y
-        b.output.shock[4 * i + 2] = f.radius
-        b.output.shock[4 * i + 3] = f.strength * (1.0 - t) * (1.0 - t)
+        blasts.output.shock[4 * i] = f.x
+        blasts.output.shock[4 * i + 1] = f.y
+        blasts.output.shock[4 * i + 2] = f.radius
+        blasts.output.shock[4 * i + 3] = f.strength * (1.0 - t) * (1.0 - t)
         i += 1
     }
-    b.output.shocks = i32(i)
-    b.output.punch *= c::expf(-real * 6.0)
-    b.output.burst *= c::expf(-real * 4.5)
-    b.output.hurt *= c::expf(-real * 3.2)
+    blasts.output.shocks = i32(i)
+    blasts.output.punch *= c::expf(-real * 6.0)
+    blasts.output.burst *= c::expf(-real * 4.5)
+    blasts.output.hurt *= c::expf(-real * 3.2)
 }
 
-// Rows usually stay in the same order, enough to estimate turns and speed.
+// Sprites usually stay in the same order, enough to estimate turns and speed.
 #c(never_blocks)
-fn (b: mut Blasts)->track(rows: []f32, dt: f32, out: mut []f32) usize {
-    let count: usize = math::min(rows.len() / 10, out.len() / STRIDE)
+fn (blasts: mut Blasts)->track(sprites: []Sprite, dt: f32, out: mut []f32) usize {
+    let count: usize = math::min(sprites.len(), out.len() / STRIDE)
     let k: f32 = 1.0 - c::expf(-dt * 9.0)
-    if count < b.previous.len() {
-        b.previous->keep_first(count)
+    if count < blasts.previous.len() {
+        blasts.previous->keep_first(count)
     }
     for i in 0..<count {
-        let row: []f32 = rows[(i * 10)..][..<10]
-        let kind: u32 = u32(row[5])
-        var motion = Motion{ x: row[0], y: row[1], angle: row[3], kind: kind, .. }
-        if i == b.previous.len() {
-            b.previous->push(motion)
+        let sprite: Sprite = sprites[i]
+        let kind: u32 = sprite.kind
+        var motion = Motion{ x: sprite.x, y: sprite.y, angle: sprite.angle, kind: kind, .. }
+        if i == blasts.previous.len() {
+            blasts.previous->push(motion)
         } else {
-            let prev: Motion = b.previous[i]
-            let dx: f32 = row[0] - prev.x
-            let dy: f32 = row[1] - prev.y
+            let prev: Motion = blasts.previous[i]
+            let dx: f32 = sprite.x - prev.x
+            let dy: f32 = sprite.y - prev.y
             let d2: f32 = dx * dx + dy * dy
             if prev.kind == kind && d2 < 2.5 && (kind <= KIND_BRUTE || kind == KIND_SHIELDED) {
                 motion.lean = prev.lean
                 motion.speed = prev.speed
                 if dt > 0.0001 {
-                    let da: f32 = c::remainderf(row[3] - prev.angle, 6.28318)
+                    let da: f32 = c::remainderf(sprite.angle - prev.angle, 6.28318)
                     let lean: f32 = math::max(-0.9, math::min(0.9, da / dt * 0.16))
                     motion.lean += (lean - prev.lean) * k
                     motion.speed += (math::min(math::sqrt(d2) / dt, 60.0) - prev.speed) * k
                 }
             }
-            b.previous[i] = motion
+            blasts.previous[i] = motion
         }
         let at: usize = i * STRIDE
-        out[at..<(at + 10)] = row
-        out[at + 10] = motion.lean
-        out[at + 11] = motion.speed
+        out[at..<(at + STRIDE)] = [
+            sprite.x,
+            sprite.y,
+            sprite.z,
+            sprite.angle,
+            sprite.scale,
+            f32(sprite.kind),
+            sprite.tint.r,
+            sprite.tint.g,
+            sprite.tint.b,
+            sprite.glow,
+            motion.lean,
+            motion.speed,
+        ]
     }
     return count
 }
 
 #c(never_blocks)
-fn (b: Blasts).append_particles(out: mut []f32, start: usize) usize {
+fn (blasts: Blasts).append_particles(out: mut []f32, start: usize) usize {
     var n: usize = start
     let limit: usize = out.len() / STRIDE
-    for p in b.shards {
+    for p in blasts.shards {
         if n == limit {
             return n
         }
@@ -649,7 +678,7 @@ fn (b: Blasts).append_particles(out: mut []f32, start: usize) usize {
         ]
         n += 1
     }
-    for p in b.embers {
+    for p in blasts.embers {
         if n == limit {
             return n
         }
@@ -671,7 +700,7 @@ fn (b: Blasts).append_particles(out: mut []f32, start: usize) usize {
         ]
         n += 1
     }
-    for p in b.flames {
+    for p in blasts.flames {
         if n == limit {
             return n
         }
@@ -695,8 +724,8 @@ fn (b: Blasts).append_particles(out: mut []f32, start: usize) usize {
         ]
         n += 1
     }
-    if b.style.rings {
-        for p in b.fronts {
+    if blasts.style.rings {
+        for p in blasts.fronts {
             if n == limit {
                 return n
             }
@@ -724,20 +753,20 @@ fn (b: Blasts).append_particles(out: mut []f32, start: usize) usize {
 
 fn (p: mut Presentation)->effects(
     events: []Event,
-    rows: []f32,
+    sprites: []Sprite,
     arena: f32,
     style: u32,
     detail: f32,
     dt: f32,
     real: f32,
     out: mut []f32,
-) i32 {
-    let b: mut Blasts = mut p.blasts
-    b.style = BLASTS[usize(style)]
+) usize {
+    let blasts: mut Blasts = mut p.blasts
+    blasts.style = BLASTS[usize(style)]
     if events.len() > 0 {
-        b->events(events, rows, arena, detail)
+        blasts->events(events, sprites, arena, detail)
     }
-    b->step(dt, real)
-    let n: usize = b->track(rows, dt, mut out)
-    return i32(b.append_particles(mut out, n))
+    blasts->step(dt, real)
+    let n: usize = blasts->track(sprites, dt, mut out)
+    return blasts.append_particles(mut out, n)
 }

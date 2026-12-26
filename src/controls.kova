@@ -29,119 +29,120 @@ struct Controls {
 }
 
 #c(never_blocks)
-fn (a: App).sound_set() {
-    c::audio_set((a.off & (OFF_MUSIC | OFF_SOUND)) | (flag(a.muted || a.hidden) * MUTED))
+fn (app: App).sound_set() {
+    c::audio_set(
+        (app.menu.off & (OFF_MUSIC | OFF_SOUND)) | (i32(app.menu.muted || app.hidden) * MUTED),
+    )
 }
 
 #c(never_blocks)
-fn (a: mut App)->pause(on: bool) {
-    if a.paused == on {
+fn (app: mut App)->pause(on: bool) {
+    if app.menu.paused == on {
         return
     }
     // Letting go of a charge fires it. Keep it held until a new press takes over.
     if on {
-        a.pick = 0
-        a.corner_t = 0.0
-        a.kept = (a.sent & BTN_FIRE) != 0
+        app.menu.pause_choice = 0
+        app.corner_t = 0.0
+        app.kept = (app.sent & BTN_FIRE) != 0
     } else {
-        a.fire_lock = true
-        a.dash_lock = true
+        app.fire_lock = true
+        app.dash_lock = true
     }
     if PAGE {
         js::paused(on)
     }
-    a.paused = on
-    a.hidden = a.hidden && on
-    a.sound_set()
+    app.menu.paused = on
+    app.hidden = app.hidden && on
+    app.sound_set()
     if on {
-        a.audio.state(0, 0, 0, 0)
+        app.audio.state(0, 0, 0, 0)
     }
 }
 
-fn flag(on: bool) i32 {
-    if on {
-        return 1
-    }
-    return 0
-}
-
-fn (a: mut App)->pause_away() {
-    if !a.away || a.opts.offline() || a.opts.at.len() > 0 || a.opts.bench > 0 || a.opts.auto_play {
+fn (app: mut App)->pause_away() {
+    if (
+        !app.away
+        || app.opts.offline()
+        || app.opts.at.len() > 0
+        || app.opts.bench > 0
+        || app.opts.auto_play
+    ) {
         return
     }
-    let phase: Phase = a.hud.phase
+    let phase: Phase = app.metrics.phase
     if phase == Phase.Herd || phase == Phase.Chain {
-        a->pause(true)
-        a.away = false
+        app->pause(true)
+        app.away = false
     }
 }
 
 #c(never_blocks)
-fn (a: mut App)->leave() {
-    a->keep()
-    a.choice = flag(a.hud.zen)
-    a.game->title()
-    a.hud = a.game.metrics()
-    a.breath = 0.0
-    a.intro = 0.0
-    a.wide = 0.0
-    a.start_t = 0.0
-    a.corner_t = 0.0
-    a.game.events->keep_first(0)
-    a.kept = false
-    a->pause(false)
-    a.fire_lock = true
-    a.dash_lock = true
-    a.audio.play(SND_TICK, 0.5, 0.7, 0, 0)
+fn (app: mut App)->leave() {
+    app->keep()
+    app.menu.title_choice = i32(app.metrics.zen)
+    app.game->title()
+    app.metrics = app.game.metrics()
+    app.breath = 0.0
+    app.intro = 0.0
+    app.wide = 0.0
+    app.start_t = 0.0
+    app.corner_t = 0.0
+    app.game.events->keep_first(0)
+    app.kept = false
+    app->pause(false)
+    app.fire_lock = true
+    app.dash_lock = true
+    app.audio.play(SND_TICK, 0.5, 0.7, 0, 0)
 }
 
 fn (b: HudBox).contains(x: f32, y: f32) bool {
     return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h
 }
 
-fn (a: App).selection() i32 {
-    if a.paused {
-        return a.pick
+fn (app: App).selection() i32 {
+    if app.menu.paused {
+        return app.menu.pause_choice
     }
-    return a.choice
+    return app.menu.title_choice
 }
 
 #c(never_blocks)
-fn (a: mut App)->select_item(i: i32) {
-    if i != a.selection() {
-        a.audio.play(SND_TICK, 0.35, 1.2, 0, 0)
+fn (app: mut App)->select_item(i: i32) {
+    if i != app.selection() {
+        app.audio.play(SND_TICK, 0.35, 1.2, 0, 0)
     }
-    if a.paused {
-        a.pick = i
+    if app.menu.paused {
+        app.menu.pause_choice = i
     } else {
-        a.choice = i
+        app.menu.title_choice = i
     }
 }
 
 // Curve between the eight key directions except when starting or reversing.
 #c(never_blocks)
-fn (a: mut App)->steer(x: f32, y: f32, dt: f32, choosing: bool) {
+fn (app: mut App)->steer(x: f32, y: f32, dt: f32, choosing: bool) {
     if x == 0.0 && y == 0.0 {
-        a.key_x = 0.0
-        a.key_y = 0.0
+        app.key_x = 0.0
+        app.key_y = 0.0
         return
     }
-    a.mouse = false
+    app.mouse = false
     var to: f32 = c::atan2f(y, x)
-    if !choosing && (a.key_x != 0.0 || a.key_y != 0.0) {
-        let start: f32 = c::atan2f(a.key_y, a.key_x)
+    if !choosing && (app.key_x != 0.0 || app.key_y != 0.0) {
+        let start: f32 = c::atan2f(app.key_y, app.key_x)
         let turn: f32 = c::remainderf(to - start, TAU)
         if math::abs(turn) < 2.6 {
             to = start + math::clamp(turn, -5.5 * dt, 5.5 * dt)
         }
     }
-    a.key_x = c::cosf(to)
-    a.key_y = c::sinf(to)
+    app.key_x = c::cosf(to)
+    app.key_y = c::sinf(to)
 }
 
 #c(thread_bound)
-fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
-    let choosing: bool = title || a.paused
+fn (app: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
+    let choosing: bool = title || app.menu.paused
     let x: f32 = (
         choose(c::IsKeyDown(c::KEY_D) || c::IsKeyDown(c::KEY_RIGHT), 1.0, 0.0)
         - choose(c::IsKeyDown(c::KEY_A) || c::IsKeyDown(c::KEY_LEFT), 1.0, 0.0)
@@ -150,9 +151,9 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
         choose(c::IsKeyDown(c::KEY_W) || c::IsKeyDown(c::KEY_UP), 1.0, 0.0)
         - choose(c::IsKeyDown(c::KEY_S) || c::IsKeyDown(c::KEY_DOWN), 1.0, 0.0)
     )
-    a->steer(x, y, dt, choosing)
-    input.mx = a.key_x
-    input.my = a.key_y
+    app->steer(x, y, dt, choosing)
+    input.mx = app.key_x
+    input.my = app.key_y
     input.fire = c::IsKeyDown(c::KEY_SPACE)
     input.dash = c::IsKeyDown(c::KEY_LEFT_SHIFT) || c::IsKeyDown(c::KEY_RIGHT_SHIFT)
     input.go = (
@@ -171,118 +172,137 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
             && key != c::KEY_F11
         ) {
             input.press = true
-            a.device = Device.Computer
+            app.device = Device.Computer
         }
     }
     if c::IsKeyPressed(c::KEY_F) {
-        a.fps_on = !a.fps_on
+        app.fps_on = !app.fps_on
     }
     if c::IsKeyPressed(c::KEY_M) {
-        a.muted = !a.muted
-        a.sound_set()
+        app.menu.muted = !app.menu.muted
+        app.sound_set()
     }
     input.stop = c::IsKeyPressed(c::KEY_P) || c::IsKeyPressed(c::KEY_ESCAPE)
-    var pads: bool = false
-    for j in 0..<4 {
-        let p: i32 = i32(j)
-        if !c::IsGamepadAvailable(p) {
-            continue
-        }
-        pads = true
-        for b in usize(c::GAMEPAD_BUTTON_LEFT_FACE_UP)..<(
-            usize(c::GAMEPAD_BUTTON_RIGHT_THUMB) + 1
-        ) {
-            if c::IsGamepadButtonPressed(p, i32(b)) {
-                input.press = true
-                a.device = Device.Pad
-            }
-        }
-        let sx: f32 = c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_LEFT_X)
-        let sy: f32 = -c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_LEFT_Y)
-        let l: f32 = math::sqrt(sx * sx + sy * sy)
-        if l > 0.18 {
-            a.device = Device.Pad
-            let k: f32 = clamp01((l - 0.18) / 0.77) / l
-            input.mx += sx * k
-            input.my += sy * k
-        }
-        input.mx += f32(
-            flag(c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
-            - flag(c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_FACE_LEFT))
-        )
-        input.my += f32(
-            flag(c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_FACE_UP))
-            - flag(c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_FACE_DOWN))
-        )
-        input.fire = (
-            input.fire
-            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
-            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_RIGHT_TRIGGER_1)
-            || c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.3
-        )
-        input.dash = (
-            input.dash
-            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)
-            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_RIGHT_FACE_LEFT)
-            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_TRIGGER_1)
-        )
-        input.go = (
-            input.go
-            || c::IsGamepadButtonPressed(p, c::GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
-            || (title && c::IsGamepadButtonPressed(p, c::GAMEPAD_BUTTON_MIDDLE_RIGHT))
-        )
-        input.stop = (
-            input.stop
-            || c::IsGamepadButtonPressed(p, c::GAMEPAD_BUTTON_MIDDLE_RIGHT)
-            || c::IsGamepadButtonPressed(p, c::GAMEPAD_BUTTON_MIDDLE_LEFT)
-        )
-    }
-    let dx: i32 = flag(input.mx > 0.5) - flag(input.mx < -0.5)
-    var dy: i32 = flag(input.my < -0.5) - flag(input.my > 0.5)
+    app->gamepads(mut input, title)
+    let dx: i32 = i32(input.mx > 0.5) - i32(input.mx < -0.5)
+    var dy: i32 = i32(input.my < -0.5) - i32(input.my > 0.5)
     let nav: i32 = dx * 3 + dy
-    if choosing && nav != 0 && nav != a.nav {
+    if choosing && nav != 0 && nav != app.nav {
         if dx != 0 {
             dy = 0
         }
-        let item: i32 = choice_step(a.view_w, a.view_h, a.paused, a.selection(), dx, dy)
-        a->select_item(item)
+        let item: i32 = choice_step(
+            app.view_w,
+            app.view_h,
+            app.menu.paused,
+            app.selection(),
+            dx,
+            dy,
+        )
+        app->select_item(item)
     }
-    a.nav = nav
-    if !pads && a.device == Device.Pad {
-        a.device = Device.Computer
+    app.nav = nav
+}
+
+#c(thread_bound)
+fn (app: mut App)->gamepads(input: mut Controls, title: bool) {
+    var pads: bool = false
+    for j in 0..<4 {
+        let pad: i32 = i32(j)
+        if !c::IsGamepadAvailable(pad) {
+            continue
+        }
+        pads = true
+        for button in usize(c::GAMEPAD_BUTTON_LEFT_FACE_UP)..<(
+            usize(c::GAMEPAD_BUTTON_RIGHT_THUMB) + 1
+        ) {
+            if c::IsGamepadButtonPressed(pad, i32(button)) {
+                input.press = true
+                app.device = Device.Pad
+            }
+        }
+        let sx: f32 = c::GetGamepadAxisMovement(pad, c::GAMEPAD_AXIS_LEFT_X)
+        let sy: f32 = -c::GetGamepadAxisMovement(pad, c::GAMEPAD_AXIS_LEFT_Y)
+        let distance: f32 = math::sqrt(sx * sx + sy * sy)
+        if distance > 0.18 {
+            app.device = Device.Pad
+            let gain: f32 = clamp01((distance - 0.18) / 0.77) / distance
+            input.mx += sx * gain
+            input.my += sy * gain
+        }
+        input.mx += f32(
+            i32(c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
+            - i32(c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_LEFT_FACE_LEFT))
+        )
+        input.my += f32(
+            i32(c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_LEFT_FACE_UP))
+            - i32(c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_LEFT_FACE_DOWN))
+        )
+        input.fire = (
+            input.fire
+            || c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
+            || c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_RIGHT_TRIGGER_1)
+            || c::GetGamepadAxisMovement(pad, c::GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.3
+        )
+        input.dash = (
+            input.dash
+            || c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)
+            || c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_RIGHT_FACE_LEFT)
+            || c::IsGamepadButtonDown(pad, c::GAMEPAD_BUTTON_LEFT_TRIGGER_1)
+        )
+        input.go = (
+            input.go
+            || c::IsGamepadButtonPressed(pad, c::GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
+            || (title && c::IsGamepadButtonPressed(pad, c::GAMEPAD_BUTTON_MIDDLE_RIGHT))
+        )
+        input.stop = (
+            input.stop
+            || c::IsGamepadButtonPressed(pad, c::GAMEPAD_BUTTON_MIDDLE_RIGHT)
+            || c::IsGamepadButtonPressed(pad, c::GAMEPAD_BUTTON_MIDDLE_LEFT)
+        )
+    }
+    if !pads && app.device == Device.Pad {
+        app.device = Device.Computer
     }
 }
 
 #c(thread_bound)
-fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: bool, title: bool) {
+fn (app: mut App)->pointer(
+    input: mut Controls,
+    dt: f32,
+    px: f32,
+    py: f32,
+    menu: bool,
+    title: bool,
+) {
     let x: f32
     let y: f32
-    let tx: f32
-    let ty: f32
+    let tap_x: f32
+    let tap_y: f32
     let held: bool
     let mouse: bool
     if PAGE {
-        x = a.web.x
-        y = a.web.y
-        tx = a.web.tap_x
-        ty = a.web.tap_y
-        let buttons: i32 = a.web.buttons
+        x = app.web.x
+        y = app.web.y
+        tap_x = app.web.tap_x
+        tap_y = app.web.tap_y
+        let buttons: i32 = app.web.buttons
         held = (buttons & 1) != 0
-        input.fire = input.fire || a.web.fire
-        input.dash = input.dash || (buttons & 2) != 0 || a.web.dash
-        input.tap = a.web.tap
-        input.stop = input.stop || a.web.pause
-        input.mx += a.web.move_x
-        input.my += a.web.move_y
-        a.web.tap = false
-        a.web.dash = false
-        a.web.pause = false
-        mouse = a.web.mouse
+        input.fire = input.fire || app.web.fire
+        input.dash = input.dash || (buttons & 2) != 0 || app.web.dash
+        input.tap = app.web.tap
+        input.stop = input.stop || app.web.pause
+        input.mx += app.web.move_x
+        input.my += app.web.move_y
+        app.web.tap = false
+        app.web.dash = false
+        app.web.pause = false
+        mouse = app.web.mouse
     } else {
         x = f32(c::GetMouseX()) * px
         y = f32(c::GetMouseY()) * py
-        tx = x
-        ty = y
+        tap_x = x
+        tap_y = y
         mouse = true
         held = c::IsMouseButtonDown(c::MOUSE_BUTTON_LEFT)
         input.dash = input.dash || c::IsMouseButtonDown(c::MOUSE_BUTTON_RIGHT)
@@ -291,44 +311,45 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
             || c::IsMouseButtonPressed(c::MOUSE_BUTTON_RIGHT)
         )
         if input.tap {
-            a.device = Device.Computer
+            app.device = Device.Computer
         }
     }
     // Only a short click pauses. Holding in the corner still charges.
-    let corner: HudBox = pause_button(a.view_w, a.view_h, a.web.safe_left, a.web.safe_top)
+    let corner: HudBox = pause_button(app.view_w, app.view_h, app.web.safe_left, app.web.safe_top)
     let over: bool = (
-        a.hud.phase.corner_shown(a.hud.zen, a.intro > 0.0, a.paused) && corner.contains(x, y)
+        app.metrics.phase.corner_shown(app.metrics.zen, app.intro > 0.0, app.menu.paused)
+        && corner.contains(x, y)
     )
-    if input.tap && over && corner.contains(tx, ty) {
+    if input.tap && over && corner.contains(tap_x, tap_y) {
         input.tap = false
-        a.corner_t = 0.0001
+        app.corner_t = 0.0001
     }
-    if a.corner_t > 0.0 {
-        a.corner_t += dt
+    if app.corner_t > 0.0 {
+        app.corner_t += dt
         if !held {
             input.stop = input.stop || over
-            a.corner_t = 0.0
-        } else if a.corner_t > 0.35 {
-            a.corner_t = 0.0
+            app.corner_t = 0.0
+        } else if app.corner_t > 0.35 {
+            app.corner_t = 0.0
         }
     }
-    input.fire = input.fire || (held && a.corner_t == 0.0)
-    let moved: f32 = math::abs(x - a.mouse_x) + math::abs(y - a.mouse_y)
+    input.fire = input.fire || (held && app.corner_t == 0.0)
+    let moved: f32 = math::abs(x - app.mouse_x) + math::abs(y - app.mouse_y)
     var hand: bool = over
-    if title || a.paused {
-        let boxes: [5]HudBox = menu_buttons(a.view_w, a.view_h, a.paused)
+    if title || app.menu.paused {
+        let boxes: [5]HudBox = menu_buttons(app.view_w, app.view_h, app.menu.paused)
         for j in 0..<boxes.len() {
-            if !a.paused && j >= 2 {
+            if !app.menu.paused && j >= 2 {
                 break
             }
             if boxes[j].contains(x, y) {
                 hand = true
-                if mouse && a.mouse_any && moved > 0.0 {
-                    a->select_item(i32(j))
+                if mouse && app.mouse_any && moved > 0.0 {
+                    app->select_item(i32(j))
                 }
             }
-            if input.tap && boxes[j].contains(tx, ty) {
-                a->select_item(i32(j))
+            if input.tap && boxes[j].contains(tap_x, tap_y) {
+                app->select_item(i32(j))
                 input.go = true
             }
         }
@@ -337,8 +358,8 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
     }
     input.press = input.press || input.tap
     hand = mouse && hand
-    if hand != a.hand {
-        a.hand = hand
+    if hand != app.hand {
+        app.hand = hand
         if PAGE {
             js::cursor(hand)
         } else if hand {
@@ -347,29 +368,29 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
             c::SetMouseCursor(c::MOUSE_CURSOR_DEFAULT)
         }
     }
-    let aim: [2]f32 = a.show.renderer.lens.unproject(x, y)
+    let aim: [2]f32 = app.show.renderer.lens.unproject(x, y)
     input.ax = aim[0]
     input.ay = aim[1]
     if mouse {
-        if a.mouse_any && moved > 2.0 {
-            a.mouse = true
-            if a.device == Device.Pad {
-                a.device = Device.Computer
+        if app.mouse_any && moved > 2.0 {
+            app.mouse = true
+            if app.device == Device.Pad {
+                app.device = Device.Computer
             }
-            a.key_x = 0.0
-            a.key_y = 0.0
+            app.key_x = 0.0
+            app.key_y = 0.0
         }
-        a.mouse_any = true
-        a.mouse_x = x
-        a.mouse_y = y
+        app.mouse_any = true
+        app.mouse_x = x
+        app.mouse_y = y
     }
     if input.mx != 0.0 || input.my != 0.0 {
-        a.mouse = false
-    } else if a.mouse && !menu {
-        let dx: f32 = aim[0] - a.ship_x
-        let dy: f32 = aim[1] - a.ship_y
+        app.mouse = false
+    } else if app.mouse && !menu {
+        let dx: f32 = aim[0] - app.ship_x
+        let dy: f32 = aim[1] - app.ship_y
         let d: f32 = math::sqrt(dx * dx + dy * dy)
-        let z: f32 = math::clamp(a.hud.scene.cam_zoom, 0.25, 1.2)
+        let z: f32 = math::clamp(app.metrics.scene.cam_zoom, 0.25, 1.2)
         let k: f32 = clamp01((d * z - 0.7) / 5.5)
         if d > 0.01 {
             input.mx = dx / d * k
@@ -379,69 +400,71 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
 }
 
 #c(thread_bound)
-fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
+fn (app: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
     var input = Controls{ .. }
-    let phase: Phase = a.hud.phase
+    let phase: Phase = app.metrics.phase
     let menu: bool = phase != Phase.Herd && phase != Phase.Chain
     let title: bool = phase == Phase.Title
     if !PAGE {
         let focused: bool = c::IsWindowFocused()
-        a.focused = a.focused || focused
-        a.away = a.focused && !focused
-        if a.away != a.hidden {
-            a.hidden = a.away
-            a.sound_set()
+        app.focused = app.focused || focused
+        app.away = app.focused && !focused
+        if app.away != app.hidden {
+            app.hidden = app.away
+            app.sound_set()
         }
     }
-    a->pause_away()
-    let device: ?Device = a.web.device
+    app->pause_away()
+    let device: ?Device = app.web.device
     if device != null {
-        a.device = device
-        a.web.device = null
+        app.device = device
+        app.web.device = null
     }
-    if !a.opts.offline() {
-        a->keys(mut input, dt, title)
-        a->pointer(mut input, dt, px, py, menu, title)
+    if !app.opts.offline() {
+        app->keys(mut input, dt, title)
+        app->pointer(mut input, dt, px, py, menu, title)
     }
     input.any = (
         input.go || input.tap || input.fire || input.dash || input.mx != 0.0 || input.my != 0.0
     )
-    if input.any && a.hidden && !a.away {
-        a.hidden = false
-        a.sound_set()
+    if input.any && app.hidden && !app.away {
+        app.hidden = false
+        app.sound_set()
     }
-    if !title && (input.stop || a.paused) {
-        if !a.paused {
-            a->pause(true)
-        } else if input.go && a.pick == 1 && !input.stop {
-            a->leave()
-        } else if input.go && a.pick > 1 && !input.stop {
-            let bit: i32 = 1 << (a.pick - 2)
-            a.off ^= bit
-            a.off_new = true
-            a.sound_set()
-            a->save()
-            a.audio.play(SND_TICK, 0.5, choose((a.off & bit) != 0, 0.8, 1.3), 0, 0)
+    if !title && (input.stop || app.menu.paused) {
+        if !app.menu.paused {
+            app->pause(true)
+        } else if input.go && app.menu.pause_choice == 1 && !input.stop {
+            app->leave()
+        } else if input.go && app.menu.pause_choice > 1 && !input.stop {
+            let bit: i32 = 1 << (app.menu.pause_choice - 2)
+            app.menu.off ^= bit
+            app.off_new = true
+            app.sound_set()
+            app->save()
+            app.audio.play(SND_TICK, 0.5, choose((app.menu.off & bit) != 0, 0.8, 1.3), 0, 0)
         } else if input.go || input.stop {
-            a->pause(false)
+            app->pause(false)
         }
-        return Controls{ btn: u32(flag(a.kept)) * BTN_FIRE, any: true, .. }
+        return Controls{ btn: u32(app.kept) * BTN_FIRE, any: true, .. }
     }
-    if menu && input.go && a.phase_t > choose(title, 0.15, 0.45) {
-        if title && a.choice != 0 {
-            let seed: u64 = a.zen_seeds->next_seed()
-            a->zen_begin(seed, 1)
+    if menu && input.go && app.phase_t > choose(title, 0.15, 0.45) {
+        if title && app.menu.title_choice != 0 {
+            let seed: u64 = app.zen_seeds->next_seed()
+            app.game->start_zen(seed, 1)
+            app.zen_seen = 0
+            app.fresh = true
         } else {
-            a.start_t = 0.12
+            app.start_t = 0.12
         }
     }
     // A press that starts a round or skips its intro must not start a charge.
-    a.fire_lock = input.fire && (a.fire_lock || a.intro > 0.0 || menu)
-    a.dash_lock = input.dash && (a.dash_lock || a.intro > 0.0 || menu)
-    input.fire = input.fire && !a.fire_lock && !menu
-    if a.kept {
+    app.fire_lock = input.fire && (app.fire_lock || app.intro > 0.0 || menu)
+    app.dash_lock = input.dash && (app.dash_lock || app.intro > 0.0 || menu)
+    input.fire = input.fire && !app.fire_lock && !menu
+    if app.kept {
         if input.fire || phase != Phase.Herd {
-            a.kept = false
+            app.kept = false
         } else {
             input.fire = true
         }
@@ -454,15 +477,15 @@ fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
     if input.fire {
         input.btn |= BTN_FIRE
     }
-    if input.dash && !a.dash_lock && !menu {
+    if input.dash && !app.dash_lock && !menu {
         input.btn |= BTN_DASH
     }
-    if a.start_t > 0.0 {
+    if app.start_t > 0.0 {
         input.btn |= BTN_START
     }
-    if a.opts.auto_play {
+    if app.opts.auto_play {
         input.btn |= BTN_AUTO
     }
-    a.sent = input.btn
+    app.sent = input.btn
     return input
 }

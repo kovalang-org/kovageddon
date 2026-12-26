@@ -8,216 +8,217 @@ fn now_ms() f64 {
     return c::GetTime() * 1000.0
 }
 
-fn (a: App).arena() f32 {
-    return choose(a.hud.scene.arena > 1.0, a.hud.scene.arena, 80.0)
-}
-
-fn (a: mut App)->instances() {
-    let n: usize = a.game.instances(mut a.inst)
-    a.inst_n = n / 10
+fn (app: App).arena() f32 {
+    return choose(app.metrics.scene.arena > 1.0, app.metrics.scene.arena, 80.0)
 }
 
 #c(never_blocks)
-fn (a: App).hear() {
+fn (app: App).hear() {
     var kills: i32 = 0
-    var kx: f32 = 0.0
-    for event in a.game.events {
-        let s: f32 = event.strength
-        let pan: f32 = math::clamp((event.x - a.hud.scene.cam_x) / 45.0, -0.8, 0.8)
+    var pan_sum: f32 = 0.0
+    for event in app.game.events {
+        let strength: f32 = event.strength
+        let pan: f32 = math::clamp((event.x - app.metrics.scene.cam_x) / 45.0, -0.8, 0.8)
         match event.kind {
             EventKind.Kill => {
                 kills += 1
-                kx += pan
+                pan_sum += pan
             }
-            EventKind.Detonate => a.audio.play(SND_BOOM, 0.95, 1.12 - 0.2 * s, 0, 0)
-            EventKind.Hurt => a.audio.play(SND_HURT, 0.6, 1, pan, 0)
-            EventKind.Dash => a.audio.play(SND_DASH, 0.5, 1, pan, 0)
+            EventKind.Detonate => app.audio.play(SND_BOOM, 0.95, 1.12 - 0.2 * strength, 0, 0)
+            EventKind.Hurt => app.audio.play(SND_HURT, 0.6, 1, pan, 0)
+            EventKind.Dash => app.audio.play(SND_DASH, 0.5, 1, pan, 0)
             EventKind.Chain => {
-                a.audio.play(SND_MILESTONE, 0.35, c::powf(2, c::floorf(s * 12.0) / 12.0), 0, 0)
-                a.audio.play(SND_BOOM, 0.30 + 0.25 * s, 1.5, pan, 0)
+                app.audio.play(
+                    SND_MILESTONE,
+                    0.35,
+                    c::powf(2, c::floorf(strength * 12.0) / 12.0),
+                    0,
+                    0,
+                )
+                app.audio.play(SND_BOOM, 0.30 + 0.25 * strength, 1.5, pan, 0)
             }
             EventKind.Result => {
-                if a.hud.phase == Phase.Failed {
-                    a.audio.play(SND_FAIL, 0.7, 1, 0, 0.1)
+                if app.metrics.phase == Phase.Failed {
+                    app.audio.play(SND_FAIL, 0.7, 1, 0, 0.1)
                 } else {
-                    a.audio.play(SND_CLEAR, 0.7, 1, 0, 0.1)
+                    app.audio.play(SND_CLEAR, 0.7, 1, 0, 0.1)
                 }
             }
             EventKind.Start => {
-                if a.intro <= 0.0 {
-                    a.audio.play(SND_START, 0.5, 1, 0, 0)
+                if app.intro <= 0.0 {
+                    app.audio.play(SND_START, 0.5, 1, 0, 0)
                 }
             }
-            _ => {}
+            EventKind.Wave => {}
         }
     }
     if kills > 0 {
-        a.audio.kills(kills, a.hud.score.percent, kx / f32(kills))
+        app.audio.kills(kills, app.metrics.score.percent, pan_sum / f32(kills))
     }
 }
 
 // On a start, take exactly one step. A long frame shouldn't eat into the
 // stage, and the intro needs enemies that have begun to grow.
 #c(never_blocks)
-fn (a: mut App)->advance(dt: f32, input: Controls) usize {
-    let starts: bool = (input.btn & BTN_START) != 0 || a.phase == null || a.fresh
-    a.fresh = false
+fn (app: mut App)->advance(dt: f32, input: Controls) usize {
+    let starts: bool = (input.btn & BTN_START) != 0 || app.previous_phase == null || app.fresh
+    app.fresh = false
     let t: f64 = now_ms()
-    a.game->frame(choose(starts, STEP, dt), input.mx, input.my, input.ax, input.ay, input.btn)
-    a.game_ms += (now_ms() - t - a.game_ms) * 0.05
-    a->instances()
-    a.hud = a.game.metrics()
-    a->zen_count()
-    for i in 0..<a.inst_n {
-        if a.inst[i * 10 + 5] == 0.0 {
-            a.ship_x = a.inst[i * 10]
-            a.ship_y = a.inst[i * 10 + 1]
-            break
-        }
+    app.game->frame(choose(starts, STEP, dt), input.mx, input.my, input.ax, input.ay, input.btn)
+    app.game_ms += (now_ms() - t - app.game_ms) * 0.05
+    app.sprite_count = app.game.instances(mut app.sprites)
+    app.metrics = app.game.metrics()
+    app->zen_count()
+    if app.sprite_count > 0 && app.sprites[0].kind == KIND_PLAYER {
+        app.ship_x = app.sprites[0].x
+        app.ship_y = app.sprites[0].y
     }
-    if a.hud.phase != Phase.Herd {
-        a.growing->keep_first(0)
-        if a.game.has_event(EventKind.Detonate) {
+    if app.metrics.phase != Phase.Herd {
+        app.growing->keep_first(0)
+        if app.game.has_event(EventKind.Detonate) {
             // Leave the whole batch queued until the breath before the blast ends.
-            a.breath = BREATH
-            a.drain = 1.0
-            a.audio.hush(BREATH + 0.01)
+            app.breath = BREATH
+            app.drain = 1.0
+            app.audio.hush(BREATH + 0.01)
             return 0
         }
     }
-    if !a.opts.no_intro && a.opts.bench == 0 && a.game.has_event(EventKind.Wave) {
-        a->intro_begin()
+    if !app.opts.no_intro && app.opts.bench == 0 && app.game.has_event(EventKind.Wave) {
+        app->intro_begin()
     }
-    return a.game.events.len()
+    return app.game.events.len()
 }
 
-fn (a: mut App)->change_phase(phase: Phase) {
-    a.phase_t = 0.0
-    a.phase = phase
-    a.new_best = false
+fn (app: mut App)->change_phase(phase: Phase) {
+    app.phase_t = 0.0
+    app.previous_phase = phase
+    app.records.new_best = false
     if phase == Phase.Herd {
-        a.show.renderer.ribbon.n = 0
+        app.show.renderer.ribbon.n = 0
     }
-    if a.hud.zen {
+    if app.metrics.zen {
         if phase == Phase.Cleared {
-            a.new_best = f64(a.hud.score.chain) > a.zen_before
-            a->save()
+            app.records.new_best = f64(app.metrics.score.chain) > app.zen_before
+            app->save()
         }
-    } else if (phase == Phase.Cleared || phase == Phase.Finished) && !a.opts.auto_play {
-        let stage: i32 = i32(a.hud.stage)
-        let percent: f32 = a.hud.score.percent
-        if stage > a.best_stage || (stage == a.best_stage && percent > a.best_pct) {
-            a.new_best = true
-            a.best_stage = stage
-            a.best_pct = percent
+    } else if (phase == Phase.Cleared || phase == Phase.Finished) && !app.opts.auto_play {
+        let stage: i32 = i32(app.metrics.stage)
+        let percent: f32 = app.metrics.score.percent
+        if (
+            stage > app.records.best_stage
+            || (stage == app.records.best_stage && percent > app.records.best_pct)
+        ) {
+            app.records.new_best = true
+            app.records.best_stage = stage
+            app.records.best_pct = percent
         }
-        if a.hud.score.average > a.best_average {
-            a.new_best = true
-            a.best_average = a.hud.score.average
+        if app.metrics.score.average > app.records.best_average {
+            app.records.new_best = true
+            app.records.best_average = app.metrics.score.average
         }
-        a->save()
+        app->save()
     }
 }
 
 #c(thread_bound)
-fn (a: mut App)->update(dt: f32, px: f32, py: f32) {
-    if a.opts.offline() && a.opts.auto_play && !a.hud.zen {
-        let p: Phase = a.hud.phase
+fn (app: mut App)->update(dt: f32, px: f32, py: f32) {
+    if app.opts.offline() && app.opts.auto_play && !app.metrics.zen {
+        let current: Phase = app.metrics.phase
         if (
-            (p == Phase.Title && !a.opts.title)
-            || ((p == Phase.Cleared || p == Phase.Failed) && a.phase_t > 3.0)
+            (current == Phase.Title && !app.opts.title)
+            || ((current == Phase.Cleared || current == Phase.Failed) && app.phase_t > 3.0)
         ) {
-            a.start_t = 0.05
+            app.start_t = 0.05
         }
     }
-    let input: Controls = a->controls(px, py, dt)
-    if input.any && a.audio.live && !a.audio.enabled {
-        a.audio->start()
+    let input: Controls = app->controls(px, py, dt)
+    if input.any && app.audio.live && !app.audio.enabled {
+        app.audio->start()
     }
-    a.start_t = math::max(0.0, a.start_t - dt)
-    if a.paused {
+    app.start_t = math::max(0.0, app.start_t - dt)
+    if app.menu.paused {
         return
     }
-    a.time += dt
-    let slow: f32 = a.hud.scene.time_scale
+    app.time += dt
+    let slow: f32 = app.metrics.scene.time_scale
     var gdt: f32 = 0.0
-    var n: usize = 0
-    if a.intro > 0.0 {
-        a.intro -= dt
-        if a.intro <= 0.0 || (input.press && a.times.all - a.intro > 0.2) {
-            a->intro_end()
+    var event_count: usize = 0
+    if app.intro > 0.0 {
+        app.intro -= dt
+        if app.intro <= 0.0 || (input.press && app.times.all - app.intro > 0.2) {
+            app->intro_end()
         }
     }
-    a.wide = choose(a.intro > 0.0, 1.0, a.wide * c::expf(-dt * 11.0))
-    if a.intro > 0.0 {
+    app.wide = choose(app.intro > 0.0, 1.0, app.wide * c::expf(-dt * 11.0))
+    if app.intro > 0.0 {
         gdt = dt
-        a->instances()
-    } else if a.breath > 0.0 {
-        a.breath -= dt
-        a.drain = 1.0
-        if a.breath <= 0.0 {
-            n = a.game.events.len()
+        app.sprite_count = app.game.instances(mut app.sprites)
+    } else if app.breath > 0.0 {
+        app.breath -= dt
+        app.drain = 1.0
+        if app.breath <= 0.0 {
+            event_count = app.game.events.len()
         }
     } else {
         gdt = dt * math::clamp(slow, 0.05, 1.0)
-        n = a->advance(dt, input)
+        event_count = app->advance(dt, input)
     }
-    let phase: Phase = a.hud.phase
+    let phase: Phase = app.metrics.phase
     if phase == Phase.Herd {
-        a->intro_show()
+        app->intro_show()
     }
-    if a.opts.bench > 0 {
-        a->bench_fill()
+    if app.opts.bench > 0 {
+        app->bench_fill()
     }
-    a.show.world->step(i32(a.hud.palette), dt)
-    let arena: f32 = a.arena()
-    if n > 0 {
-        a.hear()
+    app.show.world->step(i32(app.metrics.palette), dt)
+    let arena: f32 = app.arena()
+    if event_count > 0 {
+        app.hear()
     }
-    if a.breath <= 0.0 {
-        a.drain *= c::expf(-dt * 7.0)
+    if app.breath <= 0.0 {
+        app.drain *= c::expf(-dt * 7.0)
     }
-    a.draw_n = usize(
-        a.show->effects(
-            a.game.events[..<n],
-            a.inst[..<(a.inst_n * 10)],
-            arena,
-            a.hud.style,
-            a.detail,
-            gdt,
-            dt,
-            mut a.draw,
-        )
+    app.draw_n = app.show->effects(
+        app.game.events[..<event_count],
+        app.sprites[..<app.sprite_count],
+        arena,
+        app.metrics.style,
+        app.detail,
+        gdt,
+        dt,
+        mut app.draw,
     )
-    if n > 0 {
-        a.game.events->keep_first(0)
+    if event_count > 0 {
+        app.game.events->keep_first(0)
     }
-    a.phase_t += dt
-    if phase != a.phase {
-        a->change_phase(phase)
+    app.phase_t += dt
+    if phase != app.previous_phase {
+        app->change_phase(phase)
     }
     // No more than three rises a second.
-    let want: f32 = a.hud.scene.flash * 0.8 + a.show.blasts.output.burst * 0.35
-    a.flash_gap = math::max(0.0, a.flash_gap - dt)
-    if want > a.flash + 0.05 && a.flash_gap <= 0.0 {
-        a.flash = want
-        a.flash_gap = 0.34
+    let want: f32 = app.metrics.scene.flash * 0.8 + app.show.blasts.output.burst * 0.35
+    app.flash_gap = math::max(0.0, app.flash_gap - dt)
+    if want > app.flash + 0.05 && app.flash_gap <= 0.0 {
+        app.flash = want
+        app.flash_gap = 0.34
     } else {
-        a.flash *= c::expf(-dt * 7.0)
+        app.flash *= c::expf(-dt * 7.0)
     }
-    let tension: f32 = clamp01(math::max(a.hud.player.danger * 0.8, 1.0 - a.hud.time_left / 40.0))
+    let tension: f32 = clamp01(
+        math::max(app.metrics.player.danger * 0.8, 1.0 - app.metrics.time_left / 40.0),
+    )
     var scene: i32 = 3
     if phase == Phase.Title {
         scene = 0
-    } else if a.intro > 0.0 || phase == Phase.Chain {
+    } else if app.intro > 0.0 || phase == Phase.Chain {
         scene = 2
     } else if phase == Phase.Herd {
         scene = 1
     }
-    a.audio.state(
+    app.audio.state(
         scene,
         choose(phase == Phase.Herd, tension, 0.0),
-        a.hud.player.charge,
+        app.metrics.player.charge,
         clamp01(1.0 - slow),
     )
 }

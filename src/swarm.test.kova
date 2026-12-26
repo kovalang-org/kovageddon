@@ -77,16 +77,16 @@ test "the bot clears the first three stages" {
     }
 }
 
-test "instance output stops at the last whole row" {
+test "sprites stop at the end of the supplied buffer" {
     var g: Game = Game.new(4)
     g->start_stage(3)
     g->frames(200, 0.0, 0.0, BTN_AUTO)
     for len in 0..<usize(64) {
-        var out = List<f32>.filled(80, -7.5)
+        var out = List<Sprite>.filled(80, Sprite{ glow: -7.5, .. })
         let rows: usize = g.instances(mut out[..<len])
-        testing::expect(rows == len / 10 * 10)
+        testing::expect(rows == len)
         for v in out[len..] {
-            testing::expect(v == -7.5)
+            testing::expect(v.glow == -7.5)
         }
     }
 }
@@ -134,10 +134,11 @@ test "zen: dying or running out of time brings the next swarm, and every kill is
             }
         }
         testing::expect(g.phase() == Phase.Cleared)
-        kills += g.metrics().score.chain
-        best = math::max(best, g.metrics().score.chain)
-        testing::expect(g.metrics().score.zen_kills == kills && g.metrics().score.zen_best == best)
-        testing::expect(g.metrics().next_in > 2.0)
+        let metrics: Metrics = g.metrics()
+        kills += metrics.score.chain
+        best = math::max(best, metrics.score.chain)
+        testing::expect(metrics.score.zen_kills == kills && metrics.score.zen_best == best)
+        testing::expect(metrics.next_in > 2.0)
         g->frames(180, 0.0, 0.0, 0)
     }
     g->title()

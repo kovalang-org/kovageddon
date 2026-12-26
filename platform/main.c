@@ -216,7 +216,7 @@ static Input read_input(float px, float py, float dt) {
             stop |= IsGamepadButtonPressed(p, GAMEPAD_BUTTON_MIDDLE_RIGHT) || IsGamepadButtonPressed(p, GAMEPAD_BUTTON_MIDDLE_LEFT);
         }
         int dx = (sx > .5f) - (sx < -.5f), dy = (sy < -.5f) - (sy > .5f), nav = dx*3 + dy;
-        if (choosing && nav && nav != A.nav) choose(hud_choice_step(A.view_w, A.view_h, A.paused, A.paused ? A.pick : A.choice, dx, dx ? 0 : dy));
+        if (choosing && nav && nav != A.nav) choose(swarm_choice_step(A.view_w, A.view_h, A.paused, A.paused ? A.pick : A.choice, dx, dx ? 0 : dy));
         A.nav = nav;
         if (!pads && A.device == DEVICE_PAD) A.device = DEVICE_COMPUTER;
         float ptr_x, ptr_y, tap_x, tap_y; bool held;
@@ -232,10 +232,10 @@ static Input read_input(float px, float py, float dt) {
 #endif
         (void)px; (void)py;
         // The pause button answers to a short click. Held longer it is a charge like any other, so aiming into the corner is safe.
-        const HudBox corner = hud_corner(A.view_w, A.view_h, A.web[21], A.web[22]); const bool over = hud_corner_shown(phase, is_zen(), A.intro > 0, A.paused) && inside(corner, ptr_x, ptr_y);
+        HudBox corner; swarm_pause_button(A.view_w, A.view_h, A.web[21], A.web[22], &corner); const bool over = swarm_corner_shown(phase, is_zen(), A.intro > 0, A.paused) && inside(corner, ptr_x, ptr_y);
         if (tap && over && inside(corner, tap_x, tap_y)) { tap = false; A.corner_t = 1e-4f; }
         if (A.corner_t > 0) { if (!held) { stop |= over; A.corner_t = 0; } else if ((A.corner_t += dt) > .35f) A.corner_t = 0; else fire = other; }
-        HudBox box[5]; const int boxes = hud_choices(A.view_w, A.view_h, A.paused, box); bool on = false;
+        HudBox box[5]; const int boxes = swarm_buttons(A.view_w, A.view_h, A.paused, box); bool on = false;
         if (choosing) {
             for (int i = 0; i < boxes; i++) {
                 on |= inside(box[i], ptr_x, ptr_y);
@@ -453,8 +453,8 @@ static void draw(int w, int h, float dt, bool to_image) {
         .choice = A.choice, .zen_total = A.zen_total, .zen_best = A.zen_best, .safe_left = A.web[21], .safe_top = A.web[22] };
     memcpy(hi.stick, A.web + 9, 16); hi.stick_on = A.web[13] > 0;
     char fps[96] = ""; if (A.fps_on) { int k = snprintf(fps, sizeof fps, "%.0f FPS  WORST %.0f MS  QUALITY %d", A.fps, A.fps_worst, A.quality); if (A.blast_ms > 0) snprintf(fps + k, sizeof fps - (size_t)k, "  BLAST %.0f FPS, WORST %.0f MS", A.blast_fps, A.blast_worst); }
-    hi.fps = fps; A.seg_n = A.bench ? 0 : hud_build(A.segs, &hi);
-    if (!A.bench && hud_target_passed()) { audio_play(SND_TARGET, .75f, 1, 0, 0); fx.punch = fmaxf(fx.punch, .45f); }
+    hi.fps = fps; A.seg_n = A.bench ? 0 : swarm_draw_hud(presentation, A.segs, &hi, hd, SWARM_HUD_FLOATS);
+    if (!A.bench && swarm_target_passed(presentation)) { audio_play(SND_TARGET, .75f, 1, 0, 0); fx.punch = fmaxf(fx.punch, .45f); }
     render_frame(A.draw, A.draw_n, A.segs, A.seg_n, to_image);
 }
 
@@ -611,7 +611,7 @@ static void web_frame(void) {
     if (A.bench) { unsigned char px[4]; glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px); }   // waits for the GPU
     double cpu = emscripten_get_now() - t; A.cpu_ms += (cpu - A.cpu_ms)*.05; A.frame_ms += (ms - A.frame_ms)*.05; A.frames++; done = t - start; (void)done;
     int phase = (int)A.hud[SWARM_HUD_PHASE];
-    HudBox b = hud_corner(w, h, A.web[21], A.web[22]); bool way = hud_corner_shown(phase, is_zen(), A.intro > 0, A.paused); A.web[17] = b.x + b.w*.5f; A.web[18] = b.y + b.h*.5f; A.web[19] = way ? b.w*.66f : 0;   // a finger needs more room than an arrow
+    HudBox b; swarm_pause_button(w, h, A.web[21], A.web[22], &b); bool way = swarm_corner_shown(phase, is_zen(), A.intro > 0, A.paused); A.web[17] = b.x + b.w*.5f; A.web[18] = b.y + b.h*.5f; A.web[19] = way ? b.w*.66f : 0;   // a finger needs more room than an arrow
     if (phase != shown) { shown = phase; web_phase(phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], is_zen(), A.hud[SWARM_HUD_AVERAGE], A.zen_total, A.zen_best); }
     if (A.frames%5 == 0 || frozen) { double more[14] = { is_zen(), A.hud[SWARM_HUD_ZEN_KILLS], A.zen_total, A.zen_best, A.hud[SWARM_HUD_PALETTE], A.hud[SWARM_HUD_STYLE], A.hud[SWARM_HUD_AVERAGE], A.hud[SWARM_HUD_NEXT_IN], A.choice, A.hud[SWARM_HUD_SWARM], A.hud[SWARM_HUD_HEALTH], A.paused, A.pick, A.off }; char hs[20]; snprintf(hs, sizeof hs, "%016llx", (unsigned long long)swarm_hash(A.game)); web_stats(1000/fmax(A.frame_ms, .01), A.frame_ms, A.cpu_ms, A.game_ms, A.draw_n, hs, render_describe(), A.time, phase, (int)A.hud[SWARM_HUD_WAVE], A.hud[SWARM_HUD_PERCENT], frozen, A.quality, A.ship_x, A.ship_y, A.intro, A.hud[SWARM_HUD_TIME_LEFT], A.hud[SWARM_HUD_CHARGE], A.hud[SWARM_HUD_DASH], A.device, more); }
     if (!stepped) { adapt(ms); PollInputEvents(); }

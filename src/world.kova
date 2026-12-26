@@ -77,6 +77,7 @@ fn (w: mut World)->step(palette: i32, dt: f32) {
 }
 
 struct Presentation {
+    ink: Ink = Ink{ .. },
     blasts: Blasts,
     picture: Picture,
     world: World = World{ .. },
@@ -97,4 +98,9 @@ export c fn swarm_world(p: mut Presentation, palette: i32, dt: f32, out: mut []f
             at += 1
         }
     }
+}
+
+fn (w: World).accent() Tint {
+    let rgb: [3]f32 = w.colours[10]
+    return Tint{ r: rgb[0], g: rgb[1], b: rgb[2] }
 }

@@ -26,12 +26,10 @@ typedef struct {
 } HudIn;
 enum { OFF_MUSIC = 1, OFF_SOUND = 2, OFF_SHAKE = 4 };
 typedef struct { float x, y, w, h; } HudBox;
-int hud_choices(int w, int h, bool paused, HudBox out[5]);                            // the title's two buttons, or the pause screen's two and its three switches. Returns how many.
-int hud_choice_step(int w, int h, bool paused, int at, int dx, int dy);               // where a push from one leads; dy is down
-HudBox hud_corner(int w, int h, float safe_left, float safe_top);                     // the pause button
-bool hud_corner_shown(int phase, bool zen, bool in_intro, bool paused);
-int hud_build(HudSeg *out, const HudIn *in);
-int hud_picture(HudSeg *out, int w, int h, const float *hud, double zen_total);       // the words on the picture for sharing
-float hud_percent_shown(void);
-bool hud_target_passed(void);           // true for the one frame in which the count passes the target, or in Zen the best blast
+int swarm_buttons(int w, int h, bool paused, void *out);
+int swarm_choice_step(int w, int h, bool paused, int at, int dx, int dy);
+void swarm_pause_button(int w, int h, float left, float top, void *out);
+bool swarm_corner_shown(int phase, bool zen, bool in_intro, bool paused);
+int swarm_draw_hud(Presentation *p, void *out, const void *frame, const float *hud, size_t len);
+bool swarm_target_passed(const Presentation *p);
 #endif

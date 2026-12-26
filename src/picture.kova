@@ -28,16 +28,11 @@ struct Picture {
     rows: List<f32> = List<f32>.new(),
     view: c::View,
     effects: c::FxOut,
-    lettering: List<c::HudSeg>,
+    lettering: Ink = Ink{ .. },
 }
 
 fn Picture.new() Picture {
-    return Picture{
-        view: c::View.zero(),
-        effects: c::FxOut.zero(),
-        lettering: List<c::HudSeg>.filled(c::HUD_MAX_SEGS, c::HudSeg.zero()),
-        ..
-    }
+    return Picture{ view: c::View.zero(), effects: c::FxOut.zero(), .. }
 }
 
 fn brightness(row: []f32) f32 {
@@ -111,7 +106,8 @@ fn (p: mut Picture)->watch(rows: []f32, view: c::View, fallback: bool) {
 
 #c(thread_bound)
 fn (p: mut Picture)->draw(hud: []f32, total: f64) {
-    let n: i32 = c::hud_picture(mut p.lettering, c::PICTURE_W, c::PICTURE_H, hud, total)
+    p.lettering.strokes->keep_first(0)
+    p.lettering->hud_picture(c::PICTURE_W, c::PICTURE_H, hud, total)
     let tall: f32 = math::min(math::max(p.radius * 5.0, 40.0), 80.0)
     var v: c::View = p.view
     v.zoom = 44.0 / tall
@@ -127,7 +123,13 @@ fn (p: mut Picture)->draw(hud: []f32, total: f64) {
     v.ca = 0.002
     let live: c::FxOut = c::effects_now()
     c::effects_show(p.effects)
-    c::render_picture(v, p.rows, i32(p.rows.len() / STRIDE), p.lettering, n)
+    c::render_picture(
+        v,
+        p.rows,
+        i32(p.rows.len() / STRIDE),
+        p.lettering.strokes,
+        i32(p.lettering.strokes.len()),
+    )
     c::effects_show(live)
 }
 
@@ -198,6 +200,7 @@ export c fn swarm_picture(
     dt: f32,
 ) {
     let view: Ptr<c::View> = ptr::cast(camera)
+    p.picture.lettering.accent = p.world.accent()
     let pixels: ?Ptr<u8> = p.picture->step(hud, total, rows, ptr::read(view), dt)
     if pixels != null {
         c::picture_ready(pixels, p.picture.keeps)

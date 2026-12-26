@@ -1,7 +1,6 @@
 // Stroke font and shapes. One segment is one capsule instance on the GPU.
 import c
 import std::math
-import std::ptr
 
 const CYAN: Tint = Tint{ r: 0.35, g: 0.92, b: 1.0 }
 const WHITE: Tint = Tint{ r: 0.93, g: 0.97, b: 1.0 }
@@ -46,6 +45,8 @@ fn (a: Tint).mix(b: Tint, t: f32) Tint {
 }
 
 struct Ink {
+    counter: Counter = Counter{ .. },
+    accent: Tint = CYAN,
     strokes: List<c::HudSeg> = List<c::HudSeg>.new(),
     guide: Guide = Guide{ .. },
 }
@@ -228,23 +229,4 @@ fn (ink: mut Ink)->text(
         }
         x += (advance(letter) + GAP) * u
     }
-}
-
-export c fn swarm_guide(
-    device: i32,
-    cx: f32,
-    top: f32,
-    w: f32,
-    h: f32,
-    tall: bool,
-    time: f32,
-    out: AnyPtr,
-    room: usize,
-) i32 {
-    var ink = Ink{ .. }
-    ink->guide_draw(device, cx, top, w, h, tall, time)
-    let dst: Ptr<c::HudSeg> = ptr::cast(out)
-    let n: usize = math::min(room, ink.strokes.len())
-    ptr::copy(dst, ink.strokes[..<n])
-    return i32(n)
 }

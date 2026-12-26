@@ -33,7 +33,7 @@ fn (r: Rate).caption(quality: i32) String {
 }
 
 fn (a: mut App)->adapt(ms: f64) {
-    let chain: bool = u32(a.hud[HUD_PHASE]) == PHASE_CHAIN
+    let chain: bool = a.hud.phase == Phase.Chain
     let r: mut Rate = mut a.rate
     r.t += ms
     r.worst = math::max(r.worst, ms)

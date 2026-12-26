@@ -1,0 +1,221 @@
+import c
+import std::math
+
+const INTRO_TOP: f32 = 4.0
+const INTRO_BELOW: f32 = 35.0
+
+const STAGE_NAMES: [9]String = [
+    "",
+    "FIRST CONTACT",
+    "THREE PACKS",
+    "HEAVIES",
+    "DARTERS",
+    "TWO SWARMS",
+    "SHIELDS",
+    "THE RING",
+    "TEN THOUSAND",
+]
+
+#c(never_blocks)
+fn (ink: mut Ink)->intro_challenge(
+    intro: Introduction,
+    metrics: Metrics,
+    clock: IntroTimes,
+    layout: Layout,
+) {
+    let width: f32 = layout.width
+    let height: f32 = layout.height
+    let scale: f32 = layout.scale
+    let tall: bool = layout.tall
+    let t: f32 = intro.elapsed
+    let gone: f32 = clamp01((t - clock.push) / 0.45)
+    let alpha: f32 = 1 - smooth(gone)
+    let fly: f32 = 1 + ((0.35 * gone) * gone)
+    let foes: i32 = intro.foes
+    let all: i32 = i32(metrics.enemies)
+    let done: bool = foes >= all
+    var caption = ""
+    let num: String = grouped(f64(foes))
+    let full: String = grouped(f64(all))
+    let name: String = STAGE_NAMES.get(usize(metrics.stage)) ?? ""
+    let ax: f32 = choose(tall, 0.5, 0)
+    let x: f32 = choose(tall, width * 0.5, (width * 0.06) - (((width * 0.10) * gone) * gone))
+    let max_w: f32 = (width * (choose(tall, 0.86, 0.345))) * fly
+    let seen: f32 = clamp01((t - clock.count) * 10)
+    let beat: f32 = choose(done, c::expf((-(t - clock.counted)) * 8), 0)
+    var big: f32 = (choose(tall, scale * 10, scale * 13)) * fly
+    var digits: f32 = (choose(tall, scale * 11, scale * 17)) * fly
+    var w: f32 = text_width(full, digits)
+    if w > max_w {
+        digits *= max_w / w
+    }
+    let label: f32 = (scale * (choose(tall, 4.2, 5))) * fly
+    let y1: f32 = choose(
+        tall,
+        math::max((height * 0.5) - (scale * 64), scale * INTRO_TOP) - ((scale * 64) * (fly - 1)),
+        (height * 0.5) - ((scale * 33) * fly),
+    )
+    let y2: f32 = choose(
+        tall,
+        math::min((height * 0.5) + (scale * 42), height - (scale * INTRO_BELOW))
+        + ((scale * 42) * (fly - 1)),
+        (height * 0.5) + ((scale * 1) * fly),
+    )
+    caption = "STAGE ${metrics.stage}"
+    ink->slam(caption, x, y1, label, ax, max_w, t, 0, AMBER, alpha)
+    w = text_width(name, big)
+    if w > max_w {
+        big *= max_w / w
+    }
+    ink->slam(name, x, y1 + (label * 1.9), big, ax, max_w, t - 0.10, 1, WHITE, alpha)
+    let z: f32 = digits * (1 + (0.10 * beat))
+    let x0: f32 = (
+        (x - (text_width(full, digits) * ax))
+        + ((text_width(full, digits) - text_width(num, z)) * (choose(tall, 0.5, 0)))
+    )
+    ink->text(
+        num,
+        x0,
+        y2 - ((z - digits) * 0.5),
+        z,
+        0,
+        0.14,
+        digits * (0.10 + (0.16 * beat)),
+        choose(done, WHITE.blend(MAG, 0.5 * beat), MAG.blend(WHITE, 0.30)),
+        alpha * seen,
+    )
+    ink->text(
+        "HOSTILES",
+        x,
+        (y2 + digits) + (label * 1.15),
+        label,
+        ax,
+        0.14,
+        0,
+        choose(done, WHITE, MAG.blend(WHITE, 0.3)),
+        alpha * seen,
+    )
+    caption = "TAKE ${metrics.score.target:.0}%"
+    ink->slam(
+        caption,
+        x,
+        (y2 + digits) + (label * 3.4),
+        label * 1.35,
+        ax,
+        max_w,
+        (t - clock.counted) - 0.06,
+        0,
+        AMBER,
+        alpha,
+    )
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->intro_zen(
+    intro: Introduction,
+    metrics: Metrics,
+    clock: IntroTimes,
+    layout: Layout,
+) {
+    let width: f32 = layout.width
+    let height: f32 = layout.height
+    let scale: f32 = layout.scale
+    let tall: bool = layout.tall
+    let t: f32 = intro.elapsed
+    let gone: f32 = clamp01((t - clock.push) / 0.35)
+    let alpha: f32 = 1 - smooth(gone)
+    let fly: f32 = 1 + ((0.35 * gone) * gone)
+    let done: bool = intro.foes >= (i32(metrics.enemies))
+    var caption = ""
+    let all: String = grouped(f64(metrics.enemies))
+    var size: f32 = (choose(tall, scale * 13, scale * 15)) * fly
+    var w: f32 = number_width(all, size)
+    let max_w: f32 = (width * (choose(tall, 0.86, 0.345))) * fly
+    if w > max_w {
+        size *= max_w / w
+        w = max_w
+    }
+    let x: f32 = choose(
+        tall,
+        width * 0.5,
+        ((width * 0.06) + (w * 0.5)) - (((width * 0.10) * gone) * gone),
+    )
+    let y: f32 = choose(
+        tall,
+        math::max((height * 0.5) - (scale * 62), scale * INTRO_TOP),
+        (height * 0.5) - ((scale * 16) * fly),
+    )
+    let label: f32 = (scale * (choose(tall, 3.4, 4))) * fly
+    let beat: f32 = choose(done, c::expf((-(t - clock.counted)) * 8), 0)
+    caption = "SWARM ${metrics.stage}"
+    let accent: Tint = ink.accent
+    ink->text(
+        caption,
+        choose(tall, x, x - (w * 0.5)),
+        y,
+        label,
+        choose(tall, 0.5, 0),
+        0.14,
+        label * 0.2,
+        accent,
+        alpha * clamp01(t * 12),
+    )
+    caption = grouped(f64(intro.foes))
+    ink->number(
+        caption,
+        x,
+        (y + (label * 2.0)) - ((size * 0.05) * beat),
+        size * (1 + (0.10 * beat)),
+        width,
+        0.14,
+        size * (0.10 + (0.16 * beat)),
+        ink.accent.blend(WHITE, choose(done, 1 - (0.4 * beat), 0.5)),
+        alpha * clamp01((t - clock.count) * 14),
+    )
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->slam(
+    s: String,
+    initial_x: f32,
+    initial_y: f32,
+    initial_size: f32,
+    ax: f32,
+    max_w: f32,
+    t: f32,
+    split: f32,
+    colour: Tint,
+    alpha: f32,
+) {
+    var size: f32 = initial_size
+    var y: f32 = initial_y
+    var x: f32 = initial_x
+    if t <= 0 {
+        return
+    }
+    var w: f32 = text_width(s, size)
+    if w > max_w {
+        y += (size * 0.5) * (1 - (max_w / w))
+        size *= max_w / w
+        w = max_w
+    }
+    let k: f32 = c::expf((-t) * 13)
+    let z: f32 = size * (1 + (0.5 * k))
+    let off: f32 = size * ((0.022 * split) + (0.35 * k))
+    let side: f32 = ((alpha * clamp01(t * 12)) * 0.85) * math::max(split, k)
+    y -= (z - size) * 0.5
+    x += w * (0.5 - ax)
+    ink->text(s, x - off, y, z, 0.5, 0.15, size * 0.14, MAG, side)
+    ink->text(s, x + off, y, z, 0.5, 0.15, size * 0.14, CYAN, side)
+    ink->text(
+        s,
+        x,
+        y,
+        z,
+        0.5,
+        choose(split > 0, 0.10, 0.14),
+        choose(split > 0, 0, size * 0.2),
+        colour,
+        alpha * clamp01(t * 12),
+    )
+}

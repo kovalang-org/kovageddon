@@ -3,12 +3,6 @@ import std::testing
 
 const FRAME: f32 = 0.016667
 
-fn (g: Game).slot_of(at: usize) f32 {
-    var out = List<f32>.filled(32, -1.0)
-    testing::expect(g.hud(mut out) == 32)
-    return out[at]
-}
-
 fn (g: mut Game)->frames(count: u32, x: f32, y: f32, buttons: u32) {
     for _ in 0..<count {
         g->frame(FRAME, x, y, 0.0, 0.0, buttons)
@@ -19,15 +13,15 @@ test "a click that starts the game doesn't spend the blast" {
     var g: Game = Game.new(1)
     g->frames(6, 0.0, 0.0, BTN_START | BTN_FIRE)
     g->frames(6, 0.0, 0.0, 0)
-    testing::expect(g.slot_of(0) == 1.0)
+    testing::expect(g.phase() == Phase.Herd)
     // Neither does a tap.
     g->frames(4, 0.0, 0.0, BTN_FIRE)
     g->frames(10, 0.0, 0.0, 0)
-    testing::expect(g.slot_of(0) == 1.0)
+    testing::expect(g.phase() == Phase.Herd)
     g->frames(60, 0.0, 0.0, BTN_FIRE)
-    testing::expect(g.slot_of(6) > 0.7)
+    testing::expect(g.metrics().player.charge > 0.7)
     g->frames(30, 0.0, 0.0, 0)
-    testing::expect(g.slot_of(0) == 3.0 || g.slot_of(0) == 2.0)
+    testing::expect(g.phase() == Phase.Chain || g.phase() == Phase.Failed)
 }
 
 test "a retry meets the same swarm, and seeds and inputs decide everything" {
@@ -78,12 +72,12 @@ test "the bot clears the first three stages" {
                     break
                 }
             }
-            testing::expect(g.slot_of(0) == 4.0)
+            testing::expect(g.phase() == Phase.Cleared)
         }
     }
 }
 
-test "out buffers are never overrun" {
+test "instance output stops at the last whole row" {
     var g: Game = Game.new(4)
     g->start_stage(3)
     g->frames(200, 0.0, 0.0, BTN_AUTO)
@@ -91,8 +85,6 @@ test "out buffers are never overrun" {
         var out = List<f32>.filled(80, -7.5)
         let rows: usize = g.instances(mut out[..<len])
         testing::expect(rows == len / 10 * 10)
-        let hud: usize = g.hud(mut out[..<len])
-        testing::expect(hud <= len)
         for v in out[len..] {
             testing::expect(v == -7.5)
         }
@@ -131,25 +123,25 @@ test "zen: dying or running out of time brings the next swarm, and every kill is
     var kills: f32 = 0.0
     var best: f32 = 0.0
     for round in 1..=u32(12) {
-        testing::expect(g.slot_of(0) == 1.0 && g.slot_of(24) == 1.0)
-        testing::expect(g.slot_of(9) == f32(round) && g.slot_of(22) == 0.0)
+        testing::expect(g.phase() == Phase.Herd && g.zen)
+        testing::expect(g.stage == round && g.metrics().score.target == 0.0)
         // Nobody at the controls: the core goes off by itself in the end.
         for _ in 0..<u32(5000) {
             g->frames(1, 0.0, 0.0, 0)
-            testing::expect(g.slot_of(25) >= kills)
+            testing::expect(g.metrics().score.zen_kills >= kills)
             if g.act == ACT_RESULT {
                 break
             }
         }
-        testing::expect(g.slot_of(0) == 4.0)
-        kills += g.slot_of(3)
-        best = math::max(best, g.slot_of(3))
-        testing::expect(g.slot_of(25) == kills && g.slot_of(26) == best)
-        testing::expect(g.slot_of(30) > 2.0)
+        testing::expect(g.phase() == Phase.Cleared)
+        kills += g.metrics().score.chain
+        best = math::max(best, g.metrics().score.chain)
+        testing::expect(g.metrics().score.zen_kills == kills && g.metrics().score.zen_best == best)
+        testing::expect(g.metrics().next_in > 2.0)
         g->frames(180, 0.0, 0.0, 0)
     }
     g->title()
-    testing::expect(g.slot_of(0) == 0.0 && g.slot_of(24) == 0.0)
+    testing::expect(g.phase() == Phase.Title && !g.zen)
 }
 
 test "zen: START skips the result and does nothing before it" {
@@ -157,12 +149,12 @@ test "zen: START skips the result and does nothing before it" {
     g->start_zen(11, 3)
     g->frames(60, 0.0, 0.0, 0)
     g->frames(2, 0.0, 0.0, BTN_START)
-    testing::expect(g.slot_of(9) == 3.0 && g.stage_tick > 50)
+    testing::expect(g.stage == 3 && g.stage_tick > 50)
     for g.act != ACT_RESULT {
         g->frames(1, 0.0, 0.0, 0)
     }
     g->frames(1, 0.0, 0.0, BTN_START)
-    testing::expect(g.slot_of(9) == 4.0 && g.slot_of(0) == 1.0)
+    testing::expect(g.stage == 4 && g.phase() == Phase.Herd)
 }
 
 test "zen: swarms differ from the one before, fit the arena and leave the player room" {

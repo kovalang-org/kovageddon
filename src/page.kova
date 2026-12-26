@@ -22,12 +22,12 @@ pub fn play(io: std::Io) {
     let fw: f64 = f64(a.opts.w * flag(a.opts.sized))
     let fh: f64 = f64(a.opts.h * flag(a.opts.sized))
     for {
-        let frame: List<f32>!js::Error = js::nextFrame(fw, fh, a.web[17..<20], io)
+        let frame: List<f32>!js::Error = js::nextFrame(fw, fh, a.corner, io)
         if frame.error != null {
             a.audio->close()
             return
         }
-        a.web[..] = frame[..<24]
+        a.web = PageInput.read(frame)
         if a.hidden != (frame[23] > 0.0) {
             a.hidden = frame[23] > 0.0
             a.away = a.hidden
@@ -77,19 +77,19 @@ fn (a: mut App)->page_frame(w: i32, h: i32) {
     a.cpu_ms += (now_ms() - t - a.cpu_ms) * 0.05
     a.frame_ms += (ms - a.frame_ms) * 0.05
     a.frames += 1
-    let b: HudBox = pause_button(w, h, a.web[21], a.web[22])
-    let corner: bool = corner_shown(a.phase, a.zen(), a.intro > 0.0, a.paused)
-    a.web[17] = b.x + b.w * 0.5
-    a.web[18] = b.y + b.h * 0.5
-    a.web[19] = choose(corner, b.w * 0.66, 0.0)
+    let b: HudBox = pause_button(w, h, a.web.safe_left, a.web.safe_top)
+    let corner: bool = a.hud.phase.corner_shown(a.hud.zen, a.intro > 0.0, a.paused)
+    a.corner[0] = b.x + b.w * 0.5
+    a.corner[1] = b.y + b.h * 0.5
+    a.corner[2] = choose(corner, b.w * 0.66, 0.0)
     if a.phase != a.shown {
         a.shown = a.phase
         let info: [7]f64 = [
-            f64(a.phase),
-            f64(a.hud[HUD_WAVE]),
-            f64(a.hud[HUD_PERCENT]),
-            f64(flag(a.zen())),
-            f64(a.hud[HUD_AVERAGE]),
+            f64((a.phase ?? Phase.Title).code()),
+            f64(a.hud.stage),
+            f64(a.hud.score.percent),
+            f64(flag(a.hud.zen)),
+            f64(a.hud.score.average),
             a.zen_total,
             a.zen_best,
         ]
@@ -112,32 +112,101 @@ fn (a: App).stats() {
         a.game_ms,
         f64(a.draw_n),
         f64(a.time),
-        f64(a.phase),
-        f64(a.hud[HUD_WAVE]),
-        f64(a.hud[HUD_PERCENT]),
+        f64((a.phase ?? Phase.Title).code()),
+        f64(a.hud.stage),
+        f64(a.hud.score.percent),
         f64(flag(a.frozen)),
         f64(a.quality),
         f64(a.ship_x),
         f64(a.ship_y),
         f64(a.intro),
-        f64(a.hud[HUD_TIME_LEFT]),
-        f64(a.hud[HUD_CHARGE]),
-        f64(a.hud[HUD_DASH]),
-        f64(a.device),
-        f64(flag(a.zen())),
-        f64(a.hud[HUD_ZEN_KILLS]),
+        f64(a.hud.time_left),
+        f64(a.hud.player.charge),
+        f64(a.hud.player.dash),
+        a.device.code(),
+        f64(flag(a.hud.zen)),
+        f64(a.hud.score.zen_kills),
         a.zen_total,
         a.zen_best,
-        f64(a.hud[HUD_PALETTE]),
-        f64(a.hud[HUD_STYLE]),
-        f64(a.hud[HUD_AVERAGE]),
-        f64(a.hud[HUD_NEXT_IN]),
+        f64(a.hud.palette),
+        f64(a.hud.style),
+        f64(a.hud.score.average),
+        f64(a.hud.next_in),
         f64(a.choice),
-        f64(a.hud[HUD_SWARM]),
-        f64(a.hud[HUD_HEALTH]),
+        f64(a.hud.swarm_size),
+        f64(a.hud.player.health),
         f64(flag(a.paused)),
         f64(a.pick),
         f64(a.off),
     ]
     js::stats("${a.game.world_hash():016x}", a.description, data)
+}
+
+fn (device: Device).code() f64 {
+    match device {
+        Device.Computer => return 0
+        Device.Touch => return 1
+        Device.Pad => return 2
+    }
+}
+
+struct Stick {
+    active: bool = false,
+    origin_x: f32 = 0.0,
+    origin_y: f32 = 0.0,
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+}
+
+struct PageInput {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    buttons: i32 = 0,
+    tap: bool = false,
+    move_x: f32 = 0.0,
+    move_y: f32 = 0.0,
+    fire: bool = false,
+    dash: bool = false,
+    device: ?Device = null,
+    mouse: bool = false,
+    tap_x: f32 = 0.0,
+    tap_y: f32 = 0.0,
+    pause: bool = false,
+    safe_left: f32 = 0.0,
+    safe_top: f32 = 0.0,
+    stick: Stick = Stick{ .. },
+}
+
+// Only the page boundary knows the Float32Array layout in js.js.
+fn PageInput.read(frame: []f32) PageInput {
+    var device: ?Device = null
+    if frame[8] > 1.0 {
+        device = Device.Computer
+    } else if frame[8] > 0.0 {
+        device = Device.Touch
+    }
+    return PageInput{
+        x: frame[0],
+        y: frame[1],
+        buttons: i32(frame[2]),
+        tap: frame[3] > 0.0,
+        move_x: frame[4],
+        move_y: frame[5],
+        fire: frame[6] > 0.0,
+        dash: frame[7] > 0.0,
+        device: device,
+        mouse: frame[14] > 0.0,
+        tap_x: frame[15],
+        tap_y: frame[16],
+        pause: frame[20] > 0.0,
+        safe_left: frame[21],
+        safe_top: frame[22],
+        stick: Stick{
+            active: frame[13] > 0.0,
+            origin_x: frame[9],
+            origin_y: frame[10],
+            x: frame[11],
+            y: frame[12],
+        },
+    }
 }

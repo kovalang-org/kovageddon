@@ -29,7 +29,7 @@ struct Reveal {
 // Light up the pack in one sweep, starting just past its widest gap.
 #c(never_blocks)
 fn (a: mut App)->intro_begin() {
-    let zen: bool = a.zen()
+    let zen: bool = a.hud.zen
     a.times = stage_times(zen)
     a.intro = a.times.all
     a.wide = 1.0
@@ -80,13 +80,13 @@ fn (a: mut App)->intro_begin() {
 fn (a: mut App)->intro_end() {
     a.intro = 0.0
     a.phase_t = 0.0
-    a.audio.play(SND_DROP, choose(a.zen(), 0.45, 0.8), 1, 0, 0)
+    a.audio.play(SND_DROP, choose(a.hud.zen, 0.45, 0.8), 1, 0, 0)
     a.show.blasts.output.punch = math::max(a.show.blasts.output.punch, 0.5)
 }
 
 #c(never_blocks)
 fn (a: mut App)->intro_show() {
-    let steps: f32 = c::roundf(a.hud[HUD_TIME] * 60.0)
+    let steps: f32 = c::roundf(a.hud.elapsed * 60.0)
     var grow: f32 = 1.0
     if steps >= 1.0 && steps < 20.0 {
         grow = 20.0 / steps
@@ -123,7 +123,7 @@ fn (a: mut App)->intro_show() {
     if a.intro <= 0.0 {
         return
     }
-    let enemies: f32 = a.hud[HUD_ENEMIES]
+    let enemies: f32 = f32(a.hud.enemies)
     a.foes = i32(enemies)
     if seen < all {
         a.foes = i32(f64(enemies) * f64(seen) / f64(all))

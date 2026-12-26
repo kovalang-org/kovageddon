@@ -9,10 +9,11 @@ struct App {
     zen_seeds: Rng,
     show: Presentation,
     audio: Audio,
-    hud: [HUD_FLOATS]f32,
+    hud: Metrics,
     inst: List<f32>,
     draw: List<f32>,
-    web: [24]f32,
+    web: PageInput = PageInput{ .. },
+    corner: [3]f32 = [0, 0, 0],
     times: IntroTimes,
     rank: List<f32> = List<f32>.new(),
     growing: List<bool> = List<bool>.new(),
@@ -24,14 +25,14 @@ struct App {
     drain: f32 = 0.0,
     flash: f32 = 0.0,
     flash_gap: f32 = 0.0,
-    phase: i32 = -1,
+    phase: ?Phase = null,
     phase_t: f32 = 0.0,
     paused: bool = false,
     muted: bool = false,
     fire_lock: bool = false,
     dash_lock: bool = false,
     start_t: f32 = 0.0,
-    device: i32 = 0,
+    device: Device = Device.Computer,
     mouse: bool = false,
     mouse_any: bool = false,
     mouse_x: f32 = 0.0,
@@ -78,7 +79,7 @@ struct App {
     zen_seen: f32 = 0.0,
     best_average: f32 = 0.0,
     last: f64 = 0.0,
-    shown: i32 = -1,
+    shown: ?Phase = null,
     frozen: bool = false,
     description: String = "",
     rate: Rate = Rate{ .. },
@@ -86,42 +87,35 @@ struct App {
 
 fn App.new(opts: own Options, io: std::Io) App {
     let seed: u64 = opts.seed
+    var game: Game = Game.new(seed)
+    var seeds: Rng = Rng.new(random::seed(io))
+    if opts.stage != 0 {
+        game->start_stage(opts.stage)
+    } else if opts.zen != 0 {
+        var initial: u64 = seed
+        if !opts.seeded && !opts.offline() && opts.at.len() == 0 {
+            initial = seeds->next_seed()
+        }
+        game->start_zen(initial, opts.zen)
+    }
+    let hud: Metrics = game.metrics()
     var a = App{
         opts: own opts,
-        game: Game.new(seed),
-        zen_seeds: Rng.new(random::seed(io)),
+        game: own game,
+        zen_seeds: seeds,
         show: Presentation.new(u32.wrap(seed) +% 1),
         audio: Audio{ stream: c::AudioStream.zero(), .. },
-        hud: [HUD_FLOATS]f32.filled(0.0),
+        hud: hud,
         inst: List<f32>.filled(MAX_INST * 10, 0.0),
         draw: List<f32>.filled((MAX_INST + 8000) * STRIDE, 0.0),
-        web: [24]f32.filled(0.0),
         times: stage_times(false),
         ..
     }
     a.device = a.opts.device
     a.fps_on = a.opts.fps
     a.quality = a.opts.quality
-    if a.opts.stage != 0 {
-        a.game->start_stage(a.opts.stage)
-    } else if a.opts.zen != 0 {
-        var initial: u64 = seed
-        if !a.opts.seeded && !a.opts.offline() && a.opts.at.len() == 0 {
-            initial = a->next_seed()
-        }
-        let round: u32 = a.opts.zen
-        a->zen_begin(initial, round)
-    }
-    a->metrics()
+    a.fresh = a.hud.zen
     return a
-}
-
-fn (a: mut App)->metrics() {
-    a.game.hud(mut a.hud)
-}
-
-fn (a: App).zen() bool {
-    return a.hud[HUD_MODE] == 1.0
 }
 
 fn (a: mut App)->zen_begin(seed: u64, round: u32) {
@@ -131,24 +125,24 @@ fn (a: mut App)->zen_begin(seed: u64, round: u32) {
 }
 
 fn (a: mut App)->zen_count() {
-    let phase: u32 = u32(a.hud[HUD_PHASE])
-    if !a.zen() || (phase != PHASE_CHAIN && phase != PHASE_CLEARED) {
+    let phase: Phase = a.hud.phase
+    if !a.hud.zen || (phase != Phase.Chain && phase != Phase.Cleared) {
         a.zen_seen = 0.0
         a.zen_before = a.zen_best
         return
     }
-    let chain: f32 = a.hud[HUD_CHAIN]
+    let chain: f32 = a.hud.score.chain
     if chain > a.zen_seen {
         a.zen_total += f64(chain - a.zen_seen)
         a.zen_unsaved += f64(chain - a.zen_seen)
         a.zen_seen = chain
     }
-    if phase == PHASE_CLEARED {
+    if phase == Phase.Cleared {
         a.zen_best = math::max(a.zen_best, f64(chain))
     }
 }
 
-fn (a: mut App)->next_seed() u64 {
-    let high: u64 = u64(a.zen_seeds->next())
-    return (high << 32) | u64(a.zen_seeds->next())
+fn (seeds: mut Rng)->next_seed() u64 {
+    let high: u64 = u64(seeds->next())
+    return (high << 32) | u64(seeds->next())
 }

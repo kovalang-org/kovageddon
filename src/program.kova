@@ -11,7 +11,7 @@ enum GraphicsError implements std::Error {
 #c(thread_bound)
 fn shader(kind: u32, src: String, defs: String) u32!GraphicsError {
     let version: String = c::SWARM_GLSL
-    let vert: String = caption_for(kind == c::GL_VERTEX_SHADER, "#define VERT\n", "")
+    let vert: String = choose(kind == c::GL_VERTEX_SHADER, "#define VERT\n", "")
     let text: ?ptr::CString = ptr::CString.from("${version}${vert}${defs}${src}")
     if text == null {
         return GraphicsError.Source
@@ -112,27 +112,29 @@ fn Programs.load() Programs!GraphicsError {
     }
 }
 
-// Query a location once. On WebGL each miss crosses to the GPU process.
+struct Uniform implements std::Equality, std::Hash {
+    program: u32,
+    name: String,
+}
+
+// On WebGL each miss crosses to the GPU process. Cache missing locations (-1) too.
 struct Uniforms {
-    by_program: Map<u32, Map<String, i32>> = Map<u32, Map<String, i32>>.new(),
+    locations: Map<Uniform, i32> = Map<Uniform, i32>.new(),
 }
 
 #c(thread_bound)
-fn (u: mut Uniforms)->loc(id: u32, name: String) i32 {
-    if !u.by_program.contains(id) {
-        u.by_program->put(id, Map<String, i32>.new())
-    }
-    let table: mut Map<String, i32> = mut u.by_program->at(id)
-    let cached: ?i32 = table.get(name)
+fn (uniforms: mut Uniforms)->loc(id: u32, name: String) i32 {
+    let key = Uniform{ program: id, name: name }
+    let cached: ?i32 = uniforms.locations.get(key)
     if cached != null {
         return cached
     }
-    let key: ?ptr::CString = ptr::CString.from(name.clone())
-    if key == null {
+    let label: ?ptr::CString = ptr::CString.from(name.clone())
+    if label == null {
         panic("invalid uniform name")
     }
-    let location: i32 = c::glGetUniformLocation(id, key)
-    table->put(name.clone(), location)
+    let location: i32 = c::glGetUniformLocation(id, label)
+    uniforms.locations->put(key.clone(), location)
     return location
 }
 

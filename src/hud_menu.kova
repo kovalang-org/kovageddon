@@ -1,0 +1,376 @@
+import c
+import std::math
+
+struct HudBox {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    w: f32 = 0.0,
+    h: f32 = 0.0,
+}
+
+fn stacked(w: i32, h: i32) bool {
+    return f32(h) > f32(w) * 1.1 || f32(w) < hud_scale(w, h) * 130.0
+}
+
+fn bounds(x: f32, y: f32, w: f32, h: f32) HudBox {
+    return HudBox{ x: x, y: y, w: w, h: h }
+}
+
+// The same rectangles are used for drawing and hit testing.
+fn menu_buttons(w: i32, h: i32, paused: bool) [5]HudBox {
+    var at: [5]HudBox = [5]HudBox.filled(HudBox{ .. })
+    let u: f32 = hud_scale(w, h)
+    let cx: f32 = f32(w) * 0.5
+    let height: f32 = f32(h)
+    let one: bool = stacked(w, h)
+    if one {
+        for i in 0..<2 {
+            at[i] = bounds(
+                cx - u * 36.0,
+                height - u * (8.5 + 12.5 * f32(2 - i) + 2.0 * f32(1 - i)),
+                u * 72.0,
+                u * 12.5,
+            )
+        }
+    } else {
+        at[0] = bounds(cx - u * 63.5, height - u * 21.0, u * 62.0, u * 13.0)
+        at[1] = bounds(cx + u * 1.5, height - u * 21.0, u * 62.0, u * 13.0)
+    }
+    if paused {
+        let up: f32 = at[0].y - height * choose(one, 0.35, 0.40)
+        let wide: f32 = u * choose(one, 72.0, 96.0)
+        let each: f32 = (wide - u * 4.0) / 3.0
+        at[0].y -= up
+        at[1].y -= up
+        for i in 0..<3 {
+            at[2 + i] = bounds(
+                cx - wide * 0.5 + (each + u * 2.0) * f32(i),
+                at[1].y + at[1].h + u * 3.0,
+                each,
+                u * 10.0,
+            )
+        }
+    }
+    return at
+}
+
+fn pause_button(w: i32, h: i32, left: f32, top: f32) HudBox {
+    let u: f32 = hud_scale(w, h)
+    return bounds(left + u * 2.6, top + u * 2.6, u * 6.0, u * 6.0)
+}
+
+fn (phase: Phase).corner_shown(zen: bool, in_intro: bool, paused: bool) bool {
+    return !paused && phase != Phase.Title && (zen || !in_intro)
+}
+
+fn choice_step(w: i32, h: i32, paused: bool, at: i32, dx: i32, dy: i32) i32 {
+    if !paused {
+        if dx > 0 || dy > 0 {
+            return 1
+        }
+        return 0
+    }
+    let one: bool = stacked(w, h)
+    if at >= 2 {
+        if dx != 0 {
+            return math::min(4, math::max(2, at + dx))
+        }
+        if dy > 0 {
+            return at
+        }
+        if one || at == 4 {
+            return 1
+        }
+        return 0
+    }
+    if dy > 0 && (at == 1 || !one) {
+        if !one && at == 1 {
+            return 4
+        }
+        return 2
+    }
+    if dy < 0 && !one {
+        return at
+    }
+    if dx > 0 || (dx == 0 && dy > 0) {
+        return 1
+    }
+    return 0
+}
+
+const LOGO: String = "KOVAGEDDON"
+
+fn (ink: mut Ink)->logo(x: f32, y: f32, size: f32, align: f32, offset: f32) {
+    ink->text(LOGO, x - offset, y, size, align, 0.15, size * 0.17, MAG, 0.85)
+    ink->text(LOGO, x + offset, y, size, align, 0.15, size * 0.17, CYAN, 0.85)
+    ink->text(LOGO, x, y, size, align, 0.085, 0, WHITE, 1)
+}
+
+fn (ink: mut Ink)->title_card(layout: Layout) {
+    let size: f32 = (layout.width * 0.87) / text_width(LOGO, 1)
+    let y: f32 = layout.height * 0.07
+    let offset: f32 = size * 0.028
+    ink->logo(layout.cx, y, size, 0.5, offset)
+    ink->text(
+        "ONE BLAST. KILL THEM ALL.",
+        layout.cx,
+        y + (size * 1.36),
+        layout.scale * 5.2,
+        0.5,
+        0.15,
+        layout.scale * 0.7,
+        WHITE,
+        1,
+    )
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->title_screen(input: Hud, layout: Layout) {
+    let touch: bool = input.device == Device.Touch
+    let flat: bool = (!layout.tall) && (layout.height < 520)
+    let size: f32 = math::min(
+        layout.height * (choose(flat, 0.17, 0.19)),
+        (layout.width * (choose(layout.tall, 0.90, 0.72))) / text_width(LOGO, 1),
+    )
+    let y: f32 = layout.height * (choose(layout.tall, 0.11, 0.10))
+    let wobble: f32 = (c::sinf(input.time * 1.3) * 0.5) + 0.5
+    let offset: f32 = size * (0.022 + (0.012 * wobble))
+    ink->logo(layout.cx, y, size, 0.5, offset)
+    ink->text(
+        "ONE BLAST. KILL THEM ALL.",
+        layout.cx,
+        y + (size * 1.45),
+        layout.scale * 2.5,
+        0.5,
+        0.13,
+        layout.scale * 0.7,
+        WHITE,
+        0.95,
+    )
+
+    let at: [5]HudBox = menu_buttons(input.w, input.h, false)
+    let top: f32 = (y + (size * 1.45)) + (layout.scale * 6)
+    let room: f32 = (at[0].y - (layout.scale * (choose(touch, 5, 3)))) - top
+    let guide_height: f32 = math::min(
+        room,
+        choose(layout.tall && touch, layout.width * 0.95, layout.height * 0.34),
+    )
+    ink->guide_draw(
+        input.device,
+        layout.cx,
+        top + ((room - guide_height) * 0.5),
+        layout.width * 0.94,
+        guide_height,
+        layout.tall,
+        input.time,
+    )
+    var score = ""
+    var more = ""
+    if input.records.best_average > 0 {
+        score = "AVERAGE: ${input.records.best_average:.1}%"
+        more = "HIGHSCORE"
+    } else if input.records.best_stage > 0 {
+        score = "STAGE ${input.records.best_stage}: ${input.records.best_pct:.1}%"
+        more = "HIGHSCORE"
+    }
+    ink->choice(
+        input.device,
+        at[0],
+        "CHALLENGE",
+        "8 STAGES. HOW GOOD ARE YOU?",
+        score,
+        more,
+        AMBER,
+        (!touch) && (input.menu.title_choice == 0),
+        layout.pulse,
+    )
+    score = ""
+    more = ""
+    if input.records.zen_total > 0 {
+        score = grouped(input.records.zen_total)
+        more = "TOTAL KILLS"
+    }
+    ink->choice(
+        input.device,
+        at[1],
+        "ZEN",
+        "ENDLESS BLASTING.",
+        score,
+        more,
+        CYAN,
+        (!touch) && (input.menu.title_choice == 1),
+        layout.pulse,
+    )
+}
+
+fn (ink: mut Ink)->pause_screen(input: Hud, metrics: Metrics, layout: Layout) {
+    let stage: i32 = i32(metrics.stage)
+    let zen: bool = metrics.zen
+    let touch: bool = input.device == Device.Touch
+    let scale: f32 = layout.scale
+    let at: [5]HudBox = menu_buttons(input.w, input.h, true)
+    let cx: f32 = (f32(input.w)) * 0.5
+    let y: f32 = at[0].y
+    var b = ""
+
+    ink->text("PAUSED", cx, y - (scale * 18), scale * 7, 0.5, 0.14, scale * 1.6, WHITE, 1)
+    if zen {
+        b = "SWARM ${stage}.  ${grouped(input.records.zen_total)} KILLS"
+    } else {
+        b = "STAGE ${stage}.  TARGET ${metrics.score.target:.0}%"
+    }
+    ink->text(b, cx, y - (scale * 7), scale * 2, 0.5, 0.13, 0, DIM, 1)
+    ink->choice(
+        input.device,
+        at[0],
+        "RESUME",
+        "GO ON WHERE YOU WERE.",
+        "",
+        "",
+        CYAN,
+        (!touch) && (input.menu.pause_choice == 0),
+        1,
+    )
+    ink->choice(
+        input.device,
+        at[1],
+        "QUIT",
+        choose(zen, "TO THE TITLE. NOTHING IS LOST.", "TO THE TITLE."),
+        "",
+        "",
+        AMBER,
+        (!touch) && (input.menu.pause_choice == 1),
+        1,
+    )
+    let switches: [3]String = ["MUSIC", "SOUND", "SCREEN SHAKE"]
+    for i in 0..<3 {
+        ink->toggle(
+            at[2 + i],
+            switches[i],
+            (input.menu.off & (1 << i32(i))) == 0,
+            (!touch) && (input.menu.pause_choice == (2 + i32(i))),
+            scale,
+        )
+    }
+}
+
+fn (ink: mut Ink)->choice(
+    device: Device,
+    b: HudBox,
+    name: String,
+    sub: String,
+    score: String,
+    more: String,
+    colour: Tint,
+    on: bool,
+    pulse: f32,
+) {
+    let scale: f32 = b.h / 12.5
+    let x: f32 = b.x + (scale * 3.6)
+    let right: f32 = (b.x + b.w) - (scale * 3.6)
+    let touch: bool = device == Device.Touch
+    let lit: f32 = choose(on, 1, choose(touch, 0.55, 0))
+    ink->fill(b.x, b.y, b.w, b.h, scale * 2.4, BLACK, 0.78)
+    if lit > 0 {
+        ink->fill(
+            b.x + (scale * 0.4),
+            b.y + (scale * 0.4),
+            b.w - (scale * 0.8),
+            b.h - (scale * 0.8),
+            scale * 2.1,
+            colour,
+            0.16 * lit,
+        )
+    }
+    ink->box(
+        b.x,
+        b.y,
+        b.w,
+        b.h,
+        scale * 2.4,
+        scale * (0.13 + (0.13 * lit)),
+        DIM.blend(colour, 0.35 + (0.65 * lit)),
+        choose(on, 0.7 + (0.3 * pulse), 0.8),
+    )
+    ink->text(
+        name,
+        x,
+        b.y + (scale * 2.85),
+        scale * 3.6,
+        0,
+        0.15,
+        scale * (0.5 + (0.9 * lit)),
+        DIM.blend(colour, 0.45 + (0.55 * lit)),
+        1,
+    )
+    ink->text(sub, x, b.y + (scale * 8.1), scale * 2.0, 0, 0.13, 0, WHITE, 0.72 + (0.23 * lit))
+    let room: f32 = ((right - x) - text_width(name, scale * 3.6)) - (scale * 2.4)
+    var s: f32 = scale * 2.0
+    let w: f32 = text_width(score, s)
+    if w > room {
+        s *= room / w
+    }
+    ink->text(score, right, b.y + (scale * 2.7), s, 1, 0.14, 0, WHITE, 0.95)
+    ink->text(more, right, b.y + (scale * 5.5), scale * 1.35, 1, 0.13, 0, DIM, 0.95)
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->corner(input: Hud) {
+    let b: HudBox = pause_button(input.w, input.h, input.safe_left, input.safe_top)
+    let cx: f32 = b.x + (b.w * 0.5)
+    let cy: f32 = b.y + (b.h * 0.5)
+    let k: f32 = b.w * 0.15
+    let line: f32 = math::max(b.w * 0.022, 0.8)
+    ink->arc(cx, cy, b.w * 0.44, 0, 6.2832, line, 0, DIM, 0.65)
+    for i in [_]i32([-1, 1]) {
+        ink->seg(
+            cx + ((k * 0.62) * (f32(i))),
+            cy - k,
+            cx + ((k * 0.62) * (f32(i))),
+            cy + k,
+            line * 1.9,
+            0,
+            0.4,
+            WHITE,
+            0.85,
+        )
+    }
+}
+
+fn (ink: mut Ink)->toggle(b: HudBox, name: String, on: bool, here: bool, scale: f32) {
+    ink->fill(b.x, b.y, b.w, b.h, scale * 2, BLACK, 0.78)
+    if here {
+        ink->fill(
+            b.x + (scale * 0.4),
+            b.y + (scale * 0.4),
+            b.w - (scale * 0.8),
+            b.h - (scale * 0.8),
+            scale * 1.7,
+            CYAN,
+            0.14,
+        )
+    }
+    ink->box(
+        b.x,
+        b.y,
+        b.w,
+        b.h,
+        scale * 2,
+        scale * (choose(here, 0.24, 0.13)),
+        choose(here, CYAN, DIM),
+        choose(here, 1, 0.7),
+    )
+    let cx: f32 = b.x + (b.w * 0.5)
+    ink->text(name, cx, b.y + (scale * 2.2), scale * 1.5, 0.5, 0.13, 0, WHITE, 0.9)
+    ink->text(
+        choose(on, "ON", "OFF"),
+        cx,
+        b.y + (scale * 5.3),
+        scale * 2.3,
+        0.5,
+        0.15,
+        choose(on, scale * 0.7, 0),
+        choose(on, CYAN, DIM),
+        choose(on, 1, 0.8),
+    )
+}

@@ -18,7 +18,7 @@ struct Options {
     quality: i32 = 0,
     fixed: bool = false,
     fps: bool = false,
-    device: i32 = 0,
+    device: Device = Device.Computer,
     card: bool = false,
     shot: String = "",
     frames: String = "",
@@ -50,8 +50,8 @@ fn Options.parse(args: []String) ?Options {
             "--card" => o.card = true
             "--perf" => o.perf = true
             "--fps" => o.fps = true
-            "--touch" => o.device = DEVICE_TOUCH
-            "--pad" => o.device = DEVICE_PAD
+            "--touch" => o.device = Device.Touch
+            "--pad" => o.device = Device.Pad
             _ => {
                 if i == args.len() {
                     return null

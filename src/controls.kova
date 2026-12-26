@@ -1,10 +1,14 @@
+import std
 import js
 import c
 import std::math
 
-const DEVICE_COMPUTER: i32 = 0
-const DEVICE_TOUCH: i32 = 1
-const DEVICE_PAD: i32 = 2
+enum Device implements std::Equality {
+    Computer,
+    Touch,
+    Pad,
+}
+
 const OFF_MUSIC: i32 = 1
 const OFF_SOUND: i32 = 2
 const OFF_SHAKE: i32 = 4
@@ -65,8 +69,8 @@ fn (a: mut App)->pause_away() {
     if !a.away || a.opts.offline() || a.opts.at.len() > 0 || a.opts.bench > 0 || a.opts.auto_play {
         return
     }
-    let phase: u32 = u32(a.hud[HUD_PHASE])
-    if phase == PHASE_HERD || phase == PHASE_CHAIN {
+    let phase: Phase = a.hud.phase
+    if phase == Phase.Herd || phase == Phase.Chain {
         a->pause(true)
         a.away = false
     }
@@ -75,9 +79,9 @@ fn (a: mut App)->pause_away() {
 #c(never_blocks)
 fn (a: mut App)->leave() {
     a->keep()
-    a.choice = flag(a.zen())
+    a.choice = flag(a.hud.zen)
     a.game->title()
-    a->metrics()
+    a.hud = a.game.metrics()
     a.breath = 0.0
     a.intro = 0.0
     a.wide = 0.0
@@ -167,7 +171,7 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
             && key != c::KEY_F11
         ) {
             input.press = true
-            a.device = DEVICE_COMPUTER
+            a.device = Device.Computer
         }
     }
     if c::IsKeyPressed(c::KEY_F) {
@@ -190,14 +194,14 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
         ) {
             if c::IsGamepadButtonPressed(p, i32(b)) {
                 input.press = true
-                a.device = DEVICE_PAD
+                a.device = Device.Pad
             }
         }
         let sx: f32 = c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_LEFT_X)
         let sy: f32 = -c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_LEFT_Y)
         let l: f32 = math::sqrt(sx * sx + sy * sy)
         if l > 0.18 {
-            a.device = DEVICE_PAD
+            a.device = Device.Pad
             let k: f32 = clamp01((l - 0.18) / 0.77) / l
             input.mx += sx * k
             input.my += sy * k
@@ -244,8 +248,8 @@ fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
         a->select_item(item)
     }
     a.nav = nav
-    if !pads && a.device == DEVICE_PAD {
-        a.device = DEVICE_COMPUTER
+    if !pads && a.device == Device.Pad {
+        a.device = Device.Computer
     }
 }
 
@@ -258,22 +262,22 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
     let held: bool
     let mouse: bool
     if PAGE {
-        x = a.web[0]
-        y = a.web[1]
-        tx = a.web[15]
-        ty = a.web[16]
-        let buttons: i32 = i32(a.web[2])
+        x = a.web.x
+        y = a.web.y
+        tx = a.web.tap_x
+        ty = a.web.tap_y
+        let buttons: i32 = a.web.buttons
         held = (buttons & 1) != 0
-        input.fire = input.fire || a.web[6] > 0.0
-        input.dash = input.dash || (buttons & 2) != 0 || a.web[7] > 0.0
-        input.tap = a.web[3] > 0.0
-        input.stop = input.stop || a.web[20] > 0.0
-        input.mx += a.web[4]
-        input.my += a.web[5]
-        a.web[3] = 0.0
-        a.web[7] = 0.0
-        a.web[20] = 0.0
-        mouse = a.web[14] > 0.0
+        input.fire = input.fire || a.web.fire
+        input.dash = input.dash || (buttons & 2) != 0 || a.web.dash
+        input.tap = a.web.tap
+        input.stop = input.stop || a.web.pause
+        input.mx += a.web.move_x
+        input.my += a.web.move_y
+        a.web.tap = false
+        a.web.dash = false
+        a.web.pause = false
+        mouse = a.web.mouse
     } else {
         x = f32(c::GetMouseX()) * px
         y = f32(c::GetMouseY()) * py
@@ -287,14 +291,13 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
             || c::IsMouseButtonPressed(c::MOUSE_BUTTON_RIGHT)
         )
         if input.tap {
-            a.device = DEVICE_COMPUTER
+            a.device = Device.Computer
         }
     }
     // Only a short click pauses. Holding in the corner still charges.
-    let corner: HudBox = pause_button(a.view_w, a.view_h, a.web[21], a.web[22])
+    let corner: HudBox = pause_button(a.view_w, a.view_h, a.web.safe_left, a.web.safe_top)
     let over: bool = (
-        corner_shown(i32(a.hud[HUD_PHASE]), a.zen(), a.intro > 0.0, a.paused)
-        && corner.contains(x, y)
+        a.hud.phase.corner_shown(a.hud.zen, a.intro > 0.0, a.paused) && corner.contains(x, y)
     )
     if input.tap && over && corner.contains(tx, ty) {
         input.tap = false
@@ -350,8 +353,8 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
     if mouse {
         if a.mouse_any && moved > 2.0 {
             a.mouse = true
-            if a.device == DEVICE_PAD {
-                a.device = DEVICE_COMPUTER
+            if a.device == Device.Pad {
+                a.device = Device.Computer
             }
             a.key_x = 0.0
             a.key_y = 0.0
@@ -366,7 +369,7 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
         let dx: f32 = aim[0] - a.ship_x
         let dy: f32 = aim[1] - a.ship_y
         let d: f32 = math::sqrt(dx * dx + dy * dy)
-        let z: f32 = math::clamp(a.hud[HUD_CAM_ZOOM], 0.25, 1.2)
+        let z: f32 = math::clamp(a.hud.scene.cam_zoom, 0.25, 1.2)
         let k: f32 = clamp01((d * z - 0.7) / 5.5)
         if d > 0.01 {
             input.mx = dx / d * k
@@ -378,9 +381,9 @@ fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: b
 #c(thread_bound)
 fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
     var input = Controls{ .. }
-    let phase: u32 = u32(a.hud[HUD_PHASE])
-    let menu: bool = phase != PHASE_HERD && phase != PHASE_CHAIN
-    let title: bool = phase == PHASE_TITLE
+    let phase: Phase = a.hud.phase
+    let menu: bool = phase != Phase.Herd && phase != Phase.Chain
+    let title: bool = phase == Phase.Title
     if !PAGE {
         let focused: bool = c::IsWindowFocused()
         a.focused = a.focused || focused
@@ -391,9 +394,10 @@ fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
         }
     }
     a->pause_away()
-    if a.web[8] > 0.0 {
-        a.device = flag(a.web[8] <= 1.0)
-        a.web[8] = 0.0
+    let device: ?Device = a.web.device
+    if device != null {
+        a.device = device
+        a.web.device = null
     }
     if !a.opts.offline() {
         a->keys(mut input, dt, title)
@@ -425,7 +429,7 @@ fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
     }
     if menu && input.go && a.phase_t > choose(title, 0.15, 0.45) {
         if title && a.choice != 0 {
-            let seed: u64 = a->next_seed()
+            let seed: u64 = a.zen_seeds->next_seed()
             a->zen_begin(seed, 1)
         } else {
             a.start_t = 0.12
@@ -436,7 +440,7 @@ fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
     a.dash_lock = input.dash && (a.dash_lock || a.intro > 0.0 || menu)
     input.fire = input.fire && !a.fire_lock && !menu
     if a.kept {
-        if input.fire || phase != PHASE_HERD {
+        if input.fire || phase != Phase.Herd {
             a.kept = false
         } else {
             input.fire = true

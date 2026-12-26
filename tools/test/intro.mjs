@@ -25,7 +25,7 @@ try {
     await send('Emulation.setEmulatedMedia', { features: phone ? [{ name: 'pointer', value: 'coarse' }, { name: 'hover', value: 'none' }] : [] });
     await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?${query}` }); return until(s => s.time > .3);
   };
-  // The middle of a choice (0 stages, 1 Zen), of the pause button, and on the pause screen of 0 resume, 1 quit, 2 to 4 the switches, as hud.kova lays them out.
+  // The middle of a choice (0 stages, 1 Zen), of the pause button, and on the pause screen of 0 resume, 1 quit, 2 to 4 the switches, as hud_menu.kova lays them out.
   const at = (i, W = 1280, H = 720) => { const U = Math.min(H/100, W/82); return H > W*1.1 || W < U*130 ? [W/2, H - U*(8.5 + 12.5*(1.5 - i) + 2*(1 - i))] : [W/2 + (i ? 32.5 : -32.5)*U, H - U*14.5]; };
   const corner = (W = 1280, H = 720) => { const U = Math.min(H/100, W/82); return [U*5.6, U*5.6]; };
   const on = (i, W = 1280, H = 720) => { const U = Math.min(H/100, W/82), one = H > W*1.1 || W < U*130, top = H*(one ? .35 : .40); if (i < 2) return one ? [W/2, top + U*(6.25 + 14.5*i)] : [W/2 + (i ? 32.5 : -32.5)*U, top + U*6.5]; const wide = one ? U*72 : U*96, each = (wide - U*4)/3; return [W/2 - wide/2 + (each + U*2)*(i - 2) + each/2, top + U*((one ? 27 : 13) + 8)]; };

@@ -125,11 +125,52 @@ pub fn (g: Game).instances(out: mut []f32) usize {
     return n
 }
 
-pub fn (g: Game).hud(out: mut []f32) usize {
+pub struct Metrics {
+    pub phase: Phase,
+    zen: bool,
+    stage: u32,
+    enemies: usize,
+    swarm_size: f32,
+    pub elapsed: f32,
+    pub time_left: f32,
+    next_in: f32,
+    palette: u32,
+    style: u32,
+    pub player: PlayerStatus,
+    pub score: Score,
+    pub scene: Scene,
+}
+
+pub struct PlayerStatus {
+    charge: f32,
+    dash: f32,
+    pub health: u32,
+    pub danger: f32,
+}
+
+pub struct Score {
+    chain: f32,
+    pub percent: f32,
+    pub target: f32,
+    average: f32,
+    zen_kills: f32,
+    zen_best: f32,
+}
+
+pub struct Scene {
+    pub cam_x: f32,
+    pub cam_y: f32,
+    cam_zoom: f32,
+    shake: f32,
+    pub time_scale: f32,
+    flash: f32,
+    pub arena: f32,
+}
+
+pub fn (g: Game).metrics() Metrics {
     let part: f32 = 1.0 - g.behind() / STEP
     let c: Camera = g.camera
     let plan: Stage = g.plan
-    let share: f32 = g.share()
     let used: u64
     if g.act == ACT_HERD {
         used = g.stage_tick
@@ -148,12 +189,6 @@ pub fn (g: Game).hud(out: mut []f32) usize {
     } else {
         average = 0.0
     }
-    let stage_best: f32
-    if g.zen {
-        stage_best = 0.0
-    } else {
-        stage_best = g.best[usize(g.stage - 1)]
-    }
     // Zen: the chain that is still running, and how long until the next swarm.
     let now: u32
     if g.zen && g.act == ACT_CHAIN {
@@ -167,41 +202,39 @@ pub fn (g: Game).hud(out: mut []f32) usize {
     } else {
         wait = 0.0
     }
-    let h: [32]f32 = [
-        f32(g.phase()),
-        total * 100.0,
-        stage_best * 100.0,
-        f32(g.chain.count),
-        f32(g.chain_best),
-        1.0,
-        math::max(g.player.charge / CHARGE_TIME, g.loaded),
-        f32(g.player.health),
-        f32(HEALTH_MAX),
-        f32(g.stage),
-        f32(g.crowd.n),
-        f32(g.stage_tick) * STEP,
-        1.0 - g.player.dash_wait / DASH_WAIT,
-        c.old_x + (c.x - c.old_x) * part,
-        c.old_y + (c.y - c.old_y) * part,
-        c.old_zoom + (c.zoom - c.old_zoom) * part,
-        g.shake,
-        g.time_scale,
-        g.flash,
-        g.arena,
-        g.danger,
-        share * 100.0,
-        plan.target * 100.0,
-        math::max(plan.seconds - f32(used) * STEP, 0.0),
-        f32(u32(g.zen)),
-        f32(g.zen_kills + u64(now)),
-        f32(math::max(g.zen_best, now)),
-        f32(g.palette),
-        f32(g.style),
-        average,
-        wait,
-        f32(g.total),
-    ]
-    let n: usize = math::min(out.len(), 32)
-    out[..<n] = h[..<n]
-    return n
+    return Metrics{
+        phase: g.phase(),
+        zen: g.zen,
+        stage: g.stage,
+        enemies: g.crowd.n,
+        swarm_size: f32(g.total),
+        elapsed: f32(g.stage_tick) * STEP,
+        time_left: math::max(plan.seconds - f32(used) * STEP, 0.0),
+        next_in: wait,
+        palette: g.palette,
+        style: g.style,
+        player: PlayerStatus{
+            charge: math::max(g.player.charge / CHARGE_TIME, g.loaded),
+            dash: 1.0 - g.player.dash_wait / DASH_WAIT,
+            health: g.player.health,
+            danger: g.danger,
+        },
+        score: Score{
+            chain: f32(g.chain.count),
+            percent: g.share() * 100.0,
+            target: plan.target * 100.0,
+            average: average,
+            zen_kills: f32(g.zen_kills + u64(now)),
+            zen_best: f32(math::max(g.zen_best, now)),
+        },
+        scene: Scene{
+            cam_x: c.old_x + (c.x - c.old_x) * part,
+            cam_y: c.old_y + (c.y - c.old_y) * part,
+            cam_zoom: c.old_zoom + (c.zoom - c.old_zoom) * part,
+            shake: g.shake,
+            time_scale: g.time_scale,
+            flash: g.flash,
+            arena: g.arena,
+        },
+    }
 }

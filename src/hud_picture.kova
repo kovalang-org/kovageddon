@@ -1,0 +1,171 @@
+import std::math
+
+fn (ink: mut Ink)->hud_picture(w: i32, h: i32, metrics: Metrics, zen_total: f64) {
+    let width: f32 = f32(w)
+    let height: f32 = f32(h)
+    let scale: f32 = height / 100
+    let margin: f32 = scale * 8
+    let zen: bool = metrics.zen
+    let ok: bool = metrics.phase != Phase.Failed
+    var score = ""
+    var caption = ""
+
+    let pct: f32 = metrics.score.percent
+    let suffix: String = choose(zen, "KILLS", "%")
+    if zen {
+        score = grouped(f64(metrics.score.chain))
+    } else {
+        if pct >= 99.95 {
+            score = "100"
+        } else {
+            score = "${pct:.1}"
+        }
+    }
+    if zen {
+        caption = "ZEN:  ${grouped(f64(zen_total))} TOTAL KILLS"
+    } else {
+        if metrics.score.average > 0 {
+            caption = "8/8  AVERAGE ${metrics.score.average:.1}%"
+        } else {
+            caption = "STAGE ${i32(metrics.stage)}${choose(ok, " CLEARED", "")}"
+        }
+    }
+    let hot: Tint = choose(
+        zen,
+        WHITE.blend(ink.accent, 0.25),
+        choose(ok, AMBER.blend(WHITE, 0.3), WHITE.blend(CYAN, 0.25)),
+    )
+    let line: Tint = choose(zen, ink.accent, choose(ok, AMBER, WHITE))
+    var size: f32 = scale * 30
+    let logo_size: f32 = scale * 8.5
+    var caption_size: f32 = scale * 7
+    let suffix_scale: f32 = choose(zen, 0.34, 0.46)
+    let gap: f32 = choose(zen, 0.24, 0.22)
+    let off: f32 = logo_size * 0.028
+    let small: f32 = scale * 3.7
+    var all: f32 = (
+        (text_width(score, size) + (size * gap)) + text_width(suffix, size * suffix_scale)
+    )
+    let room: f32 = width * 0.56
+    if all > room {
+        size *= room / all
+        all = room
+    }
+    let x: f32 = margin + (size * 0.07)
+    let y: f32 = (height * 0.52) - (size * 0.5)
+    let logo_y: f32 = margin * 0.95
+    let caption_y: f32 = (y + size) + (scale * (choose(zen, 8, 6.5)))
+    let footer_y: f32 = (height - (margin * 0.8)) - small
+    if text_width(caption, caption_size) > room {
+        caption_size *= room / text_width(caption, caption_size)
+    }
+    ink->seg(
+        x + (size * 0.2),
+        y + (size * 0.5),
+        (x + all) - (size * 0.4),
+        y + (size * 0.5),
+        size * 0.3,
+        size * 0.42,
+        1,
+        BLACK,
+        0.9,
+    )
+    ink->seg(
+        margin,
+        caption_y + (caption_size * 0.5),
+        margin + text_width(caption, caption_size),
+        caption_y + (caption_size * 0.5),
+        caption_size * 0.5,
+        scale * 7,
+        1,
+        BLACK,
+        0.9,
+    )
+    ink->seg(
+        margin,
+        logo_y + (logo_size * 0.5),
+        margin + text_width(LOGO, logo_size),
+        logo_y + (logo_size * 0.5),
+        logo_size * 0.5,
+        scale * 7,
+        1,
+        BLACK,
+        0.9,
+    )
+    ink->seg(0, height, width, height, scale * 9, scale * 7, 1, BLACK, 1)
+    ink->logo(margin, logo_y, logo_size, 0, off)
+    ink->text(score, x, y, size, 0, 0.14, size * 0.12, hot, 1)
+    ink->text(
+        suffix,
+        (x + text_width(score, size)) + (size * gap),
+        choose(zen, y + (size * (1 - suffix_scale)), y),
+        size * suffix_scale,
+        0,
+        0.15,
+        size * 0.07,
+        hot,
+        1,
+    )
+    ink->text(caption, margin, caption_y, caption_size, 0, 0.14, caption_size * 0.2, line, 1)
+    ink->text("GAMES.KOVALANG.ORG/KOVAGEDDON", margin, footer_y, small, 0, 0.145, 0, WHITE, 1)
+    ink->text("BUILT WITH KOVA", width - margin, footer_y, small, 1, 0.145, 0, WHITE, 1)
+    let icon: f32 = small * 1.7
+    ink->kova_icon(
+        ((width - margin) - text_width("BUILT WITH KOVA", small)) - (icon * 1.35),
+        (footer_y + (small * 0.5)) - (icon * 0.5),
+        icon,
+    )
+}
+
+// Scan-convert the five convex paths of the Kova emblem.
+fn (ink: mut Ink)->kova_icon(x: f32, y: f32, size: f32) {
+    let paths: [5][8]f32 = [
+        [14, 11, 24, 11, 24, 20, 14, 30],
+        [14, 34, 24, 44, 24, 53, 14, 53],
+        [38, 11, 52, 11, 33.5, 29.5, 26.5, 22.5],
+        [26.5, 41.5, 33.5, 34.5, 52, 53, 38, 53],
+        [17, 32, 24, 25, 31, 32, 24, 39],
+    ]
+    let u: f32 = size / 42.0
+    for j in 0..<paths.len() {
+        let points: [8]f32 = paths[j]
+        let colour: Tint = choose(j == 4, Tint{ r: 0.91, g: 0.27, b: 0.17 }, WHITE)
+        var lo: f32 = 1e9
+        var hi: f32 = -1e9
+        for i in 0..<4 {
+            lo = math::min(lo, points[i * 2 + 1] * u)
+            hi = math::max(hi, points[i * 2 + 1] * u)
+        }
+        var at: f32 = lo + 0.5
+        for at <= hi - 0.4 {
+            var l: f32 = 1e9
+            var r: f32 = -1e9
+            for i in 0..<4 {
+                let a: usize = i * 2
+                let b: usize = (i + 1) % 4 * 2
+                let ay: f32 = points[a + 1] * u
+                let by: f32 = points[b + 1] * u
+                if (ay <= at) == (by <= at) {
+                    continue
+                }
+                let q: f32 = (points[a] + (points[b] - points[a]) * (at - ay) / (by - ay)) * u
+                l = math::min(l, q)
+                r = math::max(r, q)
+            }
+            if r - l > 0.8 {
+                ink->seg(
+                    x - 14.0 * u + l + 0.7,
+                    y - 11.0 * u + at,
+                    x - 14.0 * u + r - 0.7,
+                    y - 11.0 * u + at,
+                    0.8,
+                    0,
+                    0,
+                    colour,
+                    1,
+                )
+            }
+            at += 1.0
+        }
+    }
+}

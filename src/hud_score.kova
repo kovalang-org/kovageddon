@@ -1,0 +1,442 @@
+import c
+import std::math
+
+struct Counter {
+    phase: ?Phase = null,
+    since: f32 = 0.0,
+    shown: f32 = 0.0,
+    tick: f32 = 0.0,
+    burst: f32 = 0.0,
+    passed: bool = false,
+    just_passed: bool = false,
+    introduced: bool = false,
+    total: f64 = 0.0,
+    mark: f64 = 0.0,
+}
+
+#c(never_blocks)
+fn (counter: mut Counter)->update(input: Hud, metrics: Metrics, dt: f32) {
+    let phase: Phase = metrics.phase
+    let zen: bool = metrics.zen
+    if phase != counter.phase {
+        if (phase == Phase.Chain) || (phase == Phase.Herd) {
+            counter.shown = 0
+            counter.passed = false
+            counter.burst = 0
+            counter.mark = input.records.zen_best
+        }
+        if phase == Phase.Herd {
+            counter.total = input.records.zen_total
+        }
+        counter.phase = phase
+        counter.since = 0
+        counter.introduced = false
+    } else {
+        counter.since += dt
+    }
+    counter.just_passed = false
+    if phase == Phase.Chain || phase.result() {
+        let target: f32 = metrics.score.target
+        let goal: f32 = choose(zen, metrics.score.chain, metrics.score.percent)
+        // Animate in kills in Zen, but use the same percent thresholds in both modes.
+        let percent_per_unit: f32 = choose(zen, 100 / math::max(metrics.swarm_size, 1), 1)
+        let was: f32 = counter.shown
+        counter.shown += (goal - counter.shown) * (1 - c::expf((-dt) * 14))
+        if ((goal - counter.shown) * percent_per_unit) < 0.05 {
+            counter.shown = goal
+        }
+        counter.tick = math::max(
+            counter.tick * c::expf((-dt) * 10),
+            clamp01(((counter.shown - was) * percent_per_unit) * 0.9),
+        )
+        if (
+            (!counter.passed)
+            && (
+                (zen && (counter.mark > 0) && (f64(counter.shown) > counter.mark))
+                || (!zen && (target > 0) && (counter.shown >= target))
+            )
+        ) {
+            counter.passed = true
+            counter.just_passed = true
+            counter.burst = 1
+        }
+    }
+    counter.burst = math::max(0, counter.burst - (dt * 1.25))
+    if input.card || input.menu.paused || phase == Phase.Title {
+        return
+    }
+    if input.intro.active {
+        counter.since = 0
+        counter.introduced = true
+    } else if zen && phase.result() && counter.since > 0.4 {
+        counter.total += (input.records.zen_total - counter.total) * (1 - c::exp(f64((-dt) * 5)))
+        if (input.records.zen_total - counter.total) < 0.5 {
+            counter.total = input.records.zen_total
+        }
+    }
+}
+
+fn (layout: Layout).chain_y() f32 {
+    return layout.height * choose(layout.tall, 0.115, 0.070)
+}
+
+fn (layout: Layout).chain_size() f32 {
+    return math::min(layout.height * 0.080, layout.width * 0.12)
+}
+
+fn (ink: mut Ink)->chain_score(metrics: Metrics, layout: Layout) {
+    let y: f32 = layout.chain_y()
+    let size: f32 = layout.chain_size()
+    let alpha: f32 = clamp01(ink.counter.since * 5)
+    if metrics.zen {
+        ink->count_block(layout.width, y, size, alpha, false)
+    } else {
+        ink->percent_block(layout.width, y, size, alpha, true, metrics.score.target)
+    }
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->zen_result(input: Hud, metrics: Metrics, layout: Layout) {
+    var caption = ""
+    let grow: f32 = ease_out(ink.counter.since * 2.2)
+    let start_y: f32 = layout.chain_y()
+    let start_size: f32 = layout.chain_size()
+    let end_y: f32 = layout.height * (choose(layout.tall, 0.29, 0.27))
+    let size: f32 = math::min(layout.height * 0.20, layout.width * 0.17)
+    let y: f32 = (end_y + (size * 0.72)) + (layout.scale * 2.6)
+    ink->count_block(
+        layout.width,
+        start_y + ((end_y - start_y) * grow),
+        start_size + ((size - start_size) * grow),
+        1,
+        true,
+    )
+    caption = "${metrics.score.percent:.1}% OF SWARM ${metrics.stage}"
+    ink->text(caption, layout.cx, y, layout.scale * 2.0, 0.5, 0.13, 0, WHITE, layout.alpha * 0.9)
+    if input.records.new_best {
+        ink->text(
+            "NEW BEST BLAST",
+            layout.cx,
+            y + (layout.scale * 4.6),
+            layout.scale * 2.7,
+            0.5,
+            0.14,
+            layout.scale * 1.1,
+            AMBER,
+            layout.alpha * (0.6 + (0.4 * layout.pulse)),
+        )
+    } else {
+        let t = "BEST BLAST ${grouped(input.records.zen_best)}"
+
+        ink->text(
+            t,
+            layout.cx,
+            y + (layout.scale * 4.8),
+            layout.scale * 1.7,
+            0.5,
+            0.13,
+            0,
+            DIM,
+            layout.alpha * 0.9,
+        )
+    }
+    ink->number(
+        grouped(math::floor(ink.counter.total + 0.5)),
+        layout.cx,
+        y + (layout.scale * 11.5),
+        layout.scale * 6,
+        layout.width * 0.8,
+        0.135,
+        layout.scale * 1.2,
+        WHITE.blend(ink.accent, 0.45),
+        layout.alpha,
+    )
+    ink->text(
+        "TOTAL KILLS",
+        layout.cx,
+        y + (layout.scale * 19.4),
+        layout.scale * 1.5,
+        0.5,
+        0.13,
+        0,
+        DIM,
+        layout.alpha,
+    )
+    caption = "NEXT SWARM IN ${math::max(c::ceilf(metrics.next_in), 1):.0}"
+    let accent: Tint = ink.accent
+    ink->text(
+        caption,
+        layout.cx,
+        layout.height - (layout.scale * (choose(layout.tall, 26, 17))),
+        layout.scale * 2.1,
+        0.5,
+        0.14,
+        layout.scale * 0.8,
+        accent,
+        clamp01((ink.counter.since - 0.4) * 4) * 0.9,
+    )
+}
+
+fn (ink: mut Ink)->challenge_result(input: Hud, metrics: Metrics, layout: Layout) {
+    let touch: bool = input.device == Device.Touch
+    let gamepad: bool = input.device == Device.Pad
+    let action: String = choose(touch, "TAP", choose(gamepad, "PRESS A", "SPACE OR CLICK"))
+    var caption = ""
+    let ok: bool = metrics.phase != Phase.Failed
+    let grow: f32 = ease_out(ink.counter.since * 2.2)
+    let start_y: f32 = layout.chain_y()
+    let start_size: f32 = layout.chain_size()
+    ink->percent_block(
+        layout.width,
+        start_y + (((layout.height * (choose(layout.tall, 0.30, 0.33))) - start_y) * grow),
+        start_size + (((layout.height * 0.24) - start_size) * grow),
+        1,
+        false,
+        metrics.score.target,
+    )
+    let size: f32 = math::min(layout.height * 0.24, layout.width * 0.17)
+    let y: f32 = (
+        ((layout.height * (choose(layout.tall, 0.30, 0.33))) + (size * 0.5)) + (layout.scale * 4.5)
+    )
+    if metrics.phase == Phase.Finished {
+        ink->text(
+            "THE SWARM IS GONE",
+            layout.cx,
+            y,
+            layout.scale * 3.2,
+            0.5,
+            0.14,
+            layout.scale * 1.2,
+            AMBER,
+            layout.alpha,
+        )
+    } else {
+        if ok {
+            caption = "STAGE ${metrics.stage} CLEARED"
+        } else {
+            caption = "STAGE ${metrics.stage}"
+        }
+        ink->text(
+            caption,
+            layout.cx,
+            y,
+            layout.scale * 3.2,
+            0.5,
+            0.14,
+            layout.scale * 1.1,
+            choose(ok, AMBER, WHITE),
+            layout.alpha,
+        )
+    }
+    if !ok {
+        caption = "${math::max(metrics.score.target - metrics.score.percent, 0.1):.1}% SHORT OF ${metrics.score.target:.0}%"
+    } else {
+        if metrics.score.average > 0 {
+            caption = "8/8,  ${metrics.score.average:.1}% AVERAGE"
+        } else {
+            caption = "WITH ONE BLAST"
+        }
+    }
+    ink->text(
+        caption,
+        layout.cx,
+        y + (layout.scale * 5.4),
+        layout.scale * 1.9,
+        0.5,
+        0.13,
+        0,
+        choose(ok, WHITE, MAG),
+        layout.alpha * 0.95,
+    )
+    if input.records.new_best && ok {
+        ink->text(
+            "NEW BEST",
+            layout.cx,
+            y + (layout.scale * 9.4),
+            layout.scale * 1.7,
+            0.5,
+            0.14,
+            layout.scale * 0.8,
+            CYAN,
+            layout.alpha * layout.pulse,
+        )
+    }
+    caption = "${action} TO ${choose(metrics.phase == Phase.Finished, "PLAY AGAIN", choose(ok, "GO ON", "RETRY"))}"
+    ink->text(
+        caption,
+        layout.cx,
+        layout.height - (layout.scale * (choose(layout.tall, 26, 17))),
+        layout.scale * 2.7,
+        0.5,
+        0.14,
+        layout.scale * 1.1,
+        CYAN,
+        clamp01((ink.counter.since - 0.4) * 4) * layout.pulse,
+    )
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->percent_block(
+    width: f32,
+    cy: f32,
+    initial_size: f32,
+    alpha: f32,
+    line: bool,
+    target: f32,
+) {
+    var size: f32 = initial_size
+    let digits: String
+    if ink.counter.shown >= 99.95 {
+        digits = "100"
+    } else {
+        digits = "${ink.counter.shown:.1}"
+    }
+    let maxw: f32 = width * 0.88
+
+    let w: f32 = text_width("88.8%", size)
+    if w > maxw {
+        size *= maxw / w
+    }
+    size *= (1 + (0.07 * ink.counter.tick)) + (0.10 * ink.counter.burst)
+    let colour: Tint = choose(
+        ink.counter.passed,
+        AMBER.blend(WHITE, 0.25 + (0.6 * ink.counter.burst)),
+        WHITE.blend(CYAN, 0.25),
+    )
+    let sign: f32 = size * 0.46
+    let total: f32 = (text_width(digits, size) + (size * 0.22)) + text_width("%", sign)
+    let x: f32 = (width * 0.5) - (total * 0.5)
+    ink->text(digits, x, cy - (size * 0.5), size, 0, 0.135, size * 0.13, colour, alpha)
+    ink->text(
+        "%",
+        (x + text_width(digits, size)) + (size * 0.22),
+        cy - (size * 0.5),
+        sign,
+        0,
+        0.15,
+        size * 0.08,
+        colour,
+        alpha,
+    )
+    if !line {
+        return
+    }
+    let length: f32 = math::min(width * 0.8, size * 5.4)
+    let x0: f32 = (width * 0.5) - (length * 0.5)
+    let y: f32 = cy + (size * 0.82)
+    let th: f32 = math::max(size * 0.030, 1.2)
+    let p: f32 = ink.counter.shown / 100
+    ink->seg(x0, y, x0 + length, y, th * 0.5, 0, 0.5, DIM, 0.35 * alpha)
+    if p > 0.002 {
+        ink->seg(x0, y, x0 + (length * p), y, th * 1.5, size * 0.08, 0.5, colour, alpha)
+        ink->seg(x0 + (length * p), y, x0 + (length * p), y, th * 3, size * 0.14, 0.3, WHITE, alpha)
+    }
+    let tx: f32 = x0 + ((length * target) / 100)
+    let k: f32 = size * 0.15
+    if !ink.counter.passed {
+        let t = "TARGET ${target:.0}%"
+        ink->seg(tx, y - k, tx, y + k, th * 1.1, size * 0.05, 0.5, AMBER, alpha)
+        ink->text(
+            t,
+            tx,
+            y + (k * 1.7),
+            math::max(size * 0.19, 9),
+            0.5,
+            0.14,
+            size * 0.03,
+            AMBER,
+            alpha * 0.9,
+        )
+    } else if ink.counter.burst > 0.01 {
+        let t1: f32 = 1 - ink.counter.burst
+        for i in 0..<18 {
+            let a: f32 = ((f32(i)) * 0.349) + 0.17
+            let r0: f32 = (
+                size * (0.10 + ((1.0 * ease_out(t1)) * (0.6 + (0.4 * c::sinf((f32(i)) * 7)))))
+            )
+            let r1: f32 = r0 + ((size * 0.22) * ink.counter.burst)
+            ink->seg(
+                tx + (r0 * c::cosf(a)),
+                y + (r0 * c::sinf(a)),
+                tx + (r1 * c::cosf(a)),
+                y + (r1 * c::sinf(a)),
+                ((th * 1.2) * ink.counter.burst) + 0.5,
+                size * 0.05,
+                0,
+                choose(i % 3 != 0, AMBER, WHITE),
+                alpha * ink.counter.burst,
+            )
+        }
+        ink->arc(
+            tx,
+            y,
+            size * (0.1 + (1.5 * ease_out(t1))),
+            0,
+            6.2832,
+            ((th * 1.4) * ink.counter.burst) + 0.4,
+            size * 0.05,
+            AMBER,
+            (alpha * ink.counter.burst) * 0.8,
+        )
+    }
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->count_block(width: f32, cy: f32, initial_size: f32, alpha: f32, result: bool) {
+    var size: f32 = initial_size
+    var digits: String = grouped(math::floor(f64(ink.counter.shown) + 0.5))
+    if result {
+        digits = "+${digits}"
+    }
+
+    let full: f32 = number_width(choose(result, "+8,888", "8,888"), size)
+    if full > (width * 0.80) {
+        size *= (width * 0.80) / full
+    }
+    let z: f32 = size * ((1 + (0.07 * ink.counter.tick)) + (0.10 * ink.counter.burst))
+    let colour: Tint = choose(
+        ink.counter.passed,
+        AMBER.blend(WHITE, 0.25 + (0.6 * ink.counter.burst)),
+        WHITE.blend(ink.accent, 0.25),
+    )
+    ink->number(
+        digits,
+        width * 0.5,
+        cy - (z * 0.5),
+        z,
+        width * 0.88,
+        0.135,
+        z * 0.13,
+        colour,
+        alpha,
+    )
+    let y: f32 = cy + (size * 0.80)
+    let small: f32 = math::max(size * 0.19, 9)
+    if ((!result) && (ink.counter.mark > 0)) && (!ink.counter.passed) {
+        let t = "BEST ${grouped(ink.counter.mark)}"
+
+        ink->text(t, width * 0.5, y, small, 0.5, 0.14, size * 0.03, AMBER, alpha * 0.8)
+    }
+    if ink.counter.burst > 0.01 {
+        let t: f32 = 1 - ink.counter.burst
+        let th: f32 = math::max(size * 0.030, 1.2)
+        for i in 0..<24 {
+            let v: f32 = ((f32(i)) * 0.2618) + 0.1
+            let r0: f32 = (
+                size * (0.5 + ((1.5 * ease_out(t)) * (0.7 + (0.3 * c::sinf((f32(i)) * 7)))))
+            )
+            let r1: f32 = r0 + ((size * 0.25) * ink.counter.burst)
+            ink->seg(
+                (width * 0.5) + ((r0 * 1.8) * c::cosf(v)),
+                cy + (r0 * c::sinf(v)),
+                (width * 0.5) + ((r1 * 1.8) * c::cosf(v)),
+                cy + (r1 * c::sinf(v)),
+                ((th * 1.2) * ink.counter.burst) + 0.5,
+                size * 0.05,
+                0,
+                choose(i % 3 != 0, AMBER, WHITE),
+                alpha * ink.counter.burst,
+            )
+        }
+    }
+}

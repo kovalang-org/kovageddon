@@ -35,7 +35,7 @@ fn (a: mut App)->result_picture(pixels: []u8) {
     }
     png(a.opts.result, pixels, PICTURE_W, PICTURE_H)
     say(
-        "${a.opts.result}  t=${a.time:.2} phase ${a.phase} stage ${a.hud[HUD_WAVE]:.0} percent ${a.hud[HUD_PERCENT]:.1} chain ${a.hud[HUD_CHAIN]:.0} palette ${a.hud[HUD_PALETTE]:.0} kept ${a.show.picture.keeps} times",
+        "${a.opts.result}  t=${a.time:.2} phase ${a.hud.phase.code()} stage ${a.hud.stage} percent ${a.hud.score.percent:.1} chain ${a.hud.score.chain:.0} palette ${a.hud.palette} kept ${a.show.picture.keeps} times",
     )
     a.opts.result = ""
 }
@@ -48,7 +48,7 @@ fn (a: App).shot(at: f32) {
     }
     png(path, a.show.renderer.screen.pixels(0), a.opts.w, a.opts.h)
     say(
-        "${path}  t=${at:.2} phase ${a.phase} stage ${a.hud[HUD_WAVE]:.0} enemies ${a.hud[HUD_ENEMIES]:.0} percent ${a.hud[HUD_PERCENT]:.1} palette ${a.hud[HUD_PALETTE]:.0} style ${a.hud[HUD_STYLE]:.0} drawn ${a.draw_n} hash ${a.game.world_hash():016x}",
+        "${path}  t=${at:.2} phase ${a.hud.phase.code()} stage ${a.hud.stage} enemies ${a.hud.enemies} percent ${a.hud.score.percent:.1} palette ${a.hud.palette} style ${a.hud.style} drawn ${a.draw_n} hash ${a.game.world_hash():016x}",
     )
 }
 
@@ -59,7 +59,7 @@ fn (a: mut App)->record() {
     if a.opts.result != "" {
         for i in 0..<108000 {
             a->update(STEP, 1.0, 1.0)
-            if a.phase > 1 || i % 60 == 0 {
+            if a.hud.phase.result() || a.hud.phase == Phase.Chain || i % 60 == 0 {
                 a->draw_frame(w, h, STEP, true)
             }
             if a.opts.result == "" {

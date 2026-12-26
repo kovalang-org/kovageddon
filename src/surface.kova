@@ -239,10 +239,10 @@ fn (s: mut Surface)->resize(width: i32, height: i32, level: i32, fmt: Format) bo
 #c(thread_bound)
 fn (s: Surface).describe(fmt: Format) String {
     let gpu: String = ptr::read_string(c::glGetString(c::GL_RENDERER)) ?? "WebGL2"
-    let name: String = caption_for(
+    let name: String = choose(
         fmt.internal == c::GL_R11F_G11F_B10F,
         "R11G11B10F",
-        caption_for(fmt.internal == c::GL_RGBA16F, "RGBA16F", "RGBA8"),
+        choose(fmt.internal == c::GL_RGBA16F, "RGBA16F", "RGBA8"),
     )
     return "${gpu}, ${s.sw}x${s.sh} scene of ${s.w}x${s.h}, ${s.q.samples}x MSAA, ${name}"
 }

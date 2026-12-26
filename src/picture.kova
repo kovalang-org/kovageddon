@@ -19,7 +19,7 @@ enum Capture implements std::Equality {
 
 struct Picture {
     state: Capture = Capture.Watch,
-    phase: u32 = PHASE_TITLE,
+    phase: Phase = Phase.Title,
     elapsed: f32 = 0.0,
     keeps: i32 = 0,
     score: f32 = 0.0,
@@ -108,7 +108,7 @@ fn (p: mut Picture)->watch(r: Renderer, fx: FxOut, rows: []f32, view: View, fall
     p.keeps += 1
 }
 
-fn (p: mut Picture)->draw(r: mut Renderer, world: World, hud: []f32, total: f64) {
+fn (p: mut Picture)->draw(r: mut Renderer, world: World, hud: Metrics, total: f64) {
     p.lettering.strokes->keep_first(0)
     p.lettering->hud_picture(PICTURE_W, PICTURE_H, hud, total)
     let tall: f32 = math::min(math::max(p.radius * 5.0, 40.0), 80.0)
@@ -131,14 +131,14 @@ fn (p: mut Picture)->step(
     r: mut Renderer,
     world: World,
     fx: FxOut,
-    hud: []f32,
+    hud: Metrics,
     total: f64,
     rows: []f32,
     view: View,
     dt: f32,
 ) ?List<u8> {
-    let phase: u32 = u32(hud[HUD_PHASE])
-    let result: bool = phase == PHASE_FAILED || phase == PHASE_CLEARED || phase == PHASE_FINISHED
+    let phase: Phase = hud.phase
+    let result: bool = phase.result()
     if phase != p.phase {
         p.phase = phase
         p.elapsed = 0.0
@@ -149,12 +149,12 @@ fn (p: mut Picture)->step(
         if !result {
             p.score = 0.0
             p.rows->keep_first(0)
-            if phase == PHASE_CHAIN {
+            if phase == Phase.Chain {
                 p.keeps = 0
             }
         }
     }
-    if phase == PHASE_CHAIN {
+    if phase == Phase.Chain {
         p->watch(r, fx, rows, view, false)
     }
     if !result {

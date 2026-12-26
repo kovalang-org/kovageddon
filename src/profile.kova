@@ -79,7 +79,7 @@ fn (p: mut Profile)->sample(a: App, submission: f64) {
     if p.rows.len() >= 7200 {
         return
     }
-    if u32(a.hud[HUD_PHASE]) == PHASE_CHAIN {
+    if a.hud.phase == Phase.Chain {
         if !p.chain {
             p.rows->keep_first(0)
         }

@@ -15,12 +15,30 @@ const BTN_DASH: u32 = 2
 const BTN_START: u32 = 4
 const BTN_AUTO: u32 = 8
 
-const PHASE_TITLE: u32 = 0
-const PHASE_HERD: u32 = 1
-const PHASE_FAILED: u32 = 2
-const PHASE_CHAIN: u32 = 3
-const PHASE_CLEARED: u32 = 4
-const PHASE_FINISHED: u32 = 5
+pub enum Phase implements std::Equality {
+    Title,
+    Herd,
+    Failed,
+    Chain,
+    Cleared,
+    Finished,
+}
+
+pub fn (phase: Phase).result() bool {
+    return phase == Phase.Failed || phase == Phase.Cleared || phase == Phase.Finished
+}
+
+// Stable numbers for page messages and replay logs.
+pub fn (phase: Phase).code() i32 {
+    match phase {
+        Phase.Title => return 0
+        Phase.Herd => return 1
+        Phase.Failed => return 2
+        Phase.Chain => return 3
+        Phase.Cleared => return 4
+        Phase.Finished => return 5
+    }
+}
 
 // What is going on, on the title's demonstration too.
 const ACT_HERD: u32 = 0
@@ -262,25 +280,25 @@ fn (g: mut Game)->announce(fresh: bool) {
     }
 }
 
-fn (g: Game).phase() u32 {
+fn (g: Game).phase() Phase {
     if g.demo {
-        return PHASE_TITLE
+        return Phase.Title
     }
     match g.act {
-        ACT_HERD => return PHASE_HERD
-        ACT_CHAIN => return PHASE_CHAIN
+        ACT_HERD => return Phase.Herd
+        ACT_CHAIN => return Phase.Chain
         _ => {}
     }
     if g.zen {
-        return PHASE_CLEARED
+        return Phase.Cleared
     }
     if g.share() < g.plan.target {
-        return PHASE_FAILED
+        return Phase.Failed
     }
     if g.stage == STAGES {
-        return PHASE_FINISHED
+        return Phase.Finished
     }
-    return PHASE_CLEARED
+    return Phase.Cleared
 }
 
 // START: into the game, on to the next stage, or this one again.
@@ -293,15 +311,15 @@ fn (g: mut Game)->proceed() {
         return
     }
     match g.phase() {
-        PHASE_TITLE, PHASE_FINISHED => {
+        Phase.Title, Phase.Finished => {
             g->begin(1, false)
             g->announce(true)
         }
-        PHASE_CLEARED => {
+        Phase.Cleared => {
             g->begin(g.stage + 1, false)
             g->announce(true)
         }
-        PHASE_HERD, PHASE_FAILED => {
+        Phase.Herd, Phase.Failed => {
             g->begin(g.stage, false)
             g->announce(false)
         }

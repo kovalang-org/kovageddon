@@ -1,1621 +1,397 @@
 import c
 import std::math
 
-const INTRO_TOP: f32 = 4.0
-const INTRO_BELOW: f32 = 35.0
-
-struct HudIn {
+struct Hud {
     w: i32,
     h: i32,
-    device: i32,
-    intro_foes: i32,
-    best_stage: i32,
-    choice: i32,
-    pick: i32,
-    off: i32,
-    muted: bool,
-    paused: bool,
-    in_intro: bool,
-    stick_on: bool,
-    new_best: bool,
+    device: Device,
     kept: bool,
     card: bool,
     time: f32,
-    dt: f32,
-    intro: f32,
-    best_pct: f32,
-    best_average: f32,
     safe_left: f32,
     safe_top: f32,
+    stick: Stick,
+    menu: MenuState,
+    records: Records,
+    intro: Introduction,
+}
+
+struct MenuState {
+    title_choice: i32,
+    pause_choice: i32,
+    off: i32,
+    muted: bool,
+    paused: bool,
+}
+
+struct Records {
+    best_stage: i32,
+    best_pct: f32,
+    best_average: f32,
     zen_total: f64,
     zen_best: f64,
-    stick: [4]f32,
+    new_best: bool,
 }
 
-struct HudBox {
-    x: f32 = 0.0,
-    y: f32 = 0.0,
-    w: f32 = 0.0,
-    h: f32 = 0.0,
+struct Introduction {
+    active: bool,
+    foes: i32,
+    elapsed: f32,
 }
 
-struct Counter {
-    phase: i32 = -1,
-    since: f32 = 0.0,
-    shown: f32 = 0.0,
-    tick: f32 = 0.0,
-    burst: f32 = 0.0,
-    passed: bool = false,
-    now: bool = false,
-    introduced: bool = false,
-    total: f64 = 0.0,
-    mark: f64 = 0.0,
-}
-
-const STAGE_NAMES: [9]String = [
-    "",
-    "FIRST CONTACT",
-    "THREE PACKS",
-    "HEAVIES",
-    "DARTERS",
-    "TWO SWARMS",
-    "SHIELDS",
-    "THE RING",
-    "TEN THOUSAND",
-]
-
-fn caption_for(condition: bool, yes: String, no: String) String {
-    if condition {
-        return yes.clone()
-    }
-    return no.clone()
-}
-
-fn grouped(value: f64) String {
-    let digits = "${value:.0}"
-    var out = ""
-    for i in 0..<digits.len() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out->append(",")
-        }
-        out->push(digits[i])
-    }
-    return out
-}
-
-// Tabular digits keep a running total still.
-fn number_width(s: String, size: f32) f32 {
-    var w: f32 = 0.0
-    for i in 0..<s.len() {
-        w += choose(s[i] == '1', 4.0, advance(s[i]))
-        if i + 1 < s.len() {
-            w += GAP
-        }
-    }
-    return w * size / 6.0
-}
-
-fn (ink: mut Ink)->number(
-    s: String,
-    cx: f32,
-    top: f32,
+struct Layout {
+    width: f32,
     height: f32,
-    max_w: f32,
-    weight: f32,
-    glow: f32,
-    colour: Tint,
+    scale: f32,
+    cx: f32,
+    tall: bool,
+    pulse: f32,
     alpha: f32,
-) {
-    let w: f32 = number_width(s, height)
-    var size: f32 = height
-    var y: f32 = top
-    if w > max_w {
-        y += size * 0.5 * (1.0 - max_w / w)
-        size *= max_w / w
-    }
-    var x: f32 = cx - math::min(w, max_w) * 0.5
-    for i in 0..<s.len() {
-        let one: bool = s[i] == '1'
-        ink->text(
-            s[i..=i],
-            x + choose(one, size / 6.0, 0.0),
-            y,
-            size,
-            0.0,
-            weight,
-            glow,
-            colour,
-            alpha,
-        )
-        x += (choose(one, 4.0, advance(s[i])) + GAP) * size / 6.0
-    }
 }
 
 fn hud_scale(w: i32, h: i32) f32 {
     return math::min(f32(h) / 100.0, f32(w) / 82.0)
 }
 
-fn stacked(w: i32, h: i32) bool {
-    return f32(h) > f32(w) * 1.1 || f32(w) < hud_scale(w, h) * 130.0
-}
-
-fn bounds(x: f32, y: f32, w: f32, h: f32) HudBox {
-    return HudBox{ x: x, y: y, w: w, h: h }
-}
-
-// The same rectangles are used for drawing and hit testing.
-fn menu_buttons(w: i32, h: i32, paused: bool) [5]HudBox {
-    var at: [5]HudBox = [5]HudBox.filled(HudBox{ .. })
-    let u: f32 = hud_scale(w, h)
-    let cx: f32 = f32(w) * 0.5
-    let height: f32 = f32(h)
-    let one: bool = stacked(w, h)
-    if one {
-        for i in 0..<2 {
-            at[i] = bounds(
-                cx - u * 36.0,
-                height - u * (8.5 + 12.5 * f32(2 - i) + 2.0 * f32(1 - i)),
-                u * 72.0,
-                u * 12.5,
-            )
-        }
-    } else {
-        at[0] = bounds(cx - u * 63.5, height - u * 21.0, u * 62.0, u * 13.0)
-        at[1] = bounds(cx + u * 1.5, height - u * 21.0, u * 62.0, u * 13.0)
-    }
-    if paused {
-        let up: f32 = at[0].y - height * choose(one, 0.35, 0.40)
-        let wide: f32 = u * choose(one, 72.0, 96.0)
-        let each: f32 = (wide - u * 4.0) / 3.0
-        at[0].y -= up
-        at[1].y -= up
-        for i in 0..<3 {
-            at[2 + i] = bounds(
-                cx - wide * 0.5 + (each + u * 2.0) * f32(i),
-                at[1].y + at[1].h + u * 3.0,
-                each,
-                u * 10.0,
-            )
-        }
-    }
-    return at
-}
-
-fn pause_button(w: i32, h: i32, left: f32, top: f32) HudBox {
-    let u: f32 = hud_scale(w, h)
-    return bounds(left + u * 2.6, top + u * 2.6, u * 6.0, u * 6.0)
-}
-
-fn corner_shown(phase: i32, zen: bool, in_intro: bool, paused: bool) bool {
-    return !paused && phase != i32(PHASE_TITLE) && (zen || !in_intro)
-}
-
-fn choice_step(w: i32, h: i32, paused: bool, at: i32, dx: i32, dy: i32) i32 {
-    if !paused {
-        if dx > 0 || dy > 0 {
-            return 1
-        }
-        return 0
-    }
-    let one: bool = stacked(w, h)
-    if at >= 2 {
-        if dx != 0 {
-            return math::min(4, math::max(2, at + dx))
-        }
-        if dy > 0 {
-            return at
-        }
-        if one || at == 4 {
-            return 1
-        }
-        return 0
-    }
-    if dy > 0 && (at == 1 || !one) {
-        if !one && at == 1 {
-            return 4
-        }
-        return 2
-    }
-    if dy < 0 && !one {
-        return at
-    }
-    if dx > 0 || (dx == 0 && dy > 0) {
-        return 1
-    }
-    return 0
-}
-
-// Scan-convert the five convex paths of the Kova emblem.
-fn (ink: mut Ink)->kova_icon(x: f32, y: f32, size: f32) {
-    let paths: [5][8]f32 = [
-        [14, 11, 24, 11, 24, 20, 14, 30],
-        [14, 34, 24, 44, 24, 53, 14, 53],
-        [38, 11, 52, 11, 33.5, 29.5, 26.5, 22.5],
-        [26.5, 41.5, 33.5, 34.5, 52, 53, 38, 53],
-        [17, 32, 24, 25, 31, 32, 24, 39],
-    ]
-    let u: f32 = size / 42.0
-    for j in 0..<paths.len() {
-        let points: [8]f32 = paths[j]
-        let colour: Tint = shade(j == 4, Tint{ r: 0.91, g: 0.27, b: 0.17 }, WHITE)
-        var lo: f32 = 1e9
-        var hi: f32 = -1e9
-        for i in 0..<4 {
-            lo = math::min(lo, points[i * 2 + 1] * u)
-            hi = math::max(hi, points[i * 2 + 1] * u)
-        }
-        var at: f32 = lo + 0.5
-        for at <= hi - 0.4 {
-            var l: f32 = 1e9
-            var r: f32 = -1e9
-            for i in 0..<4 {
-                let a: usize = i * 2
-                let b: usize = (i + 1) % 4 * 2
-                let ay: f32 = points[a + 1] * u
-                let by: f32 = points[b + 1] * u
-                if (ay <= at) == (by <= at) {
-                    continue
-                }
-                let q: f32 = (points[a] + (points[b] - points[a]) * (at - ay) / (by - ay)) * u
-                l = math::min(l, q)
-                r = math::max(r, q)
-            }
-            if r - l > 0.8 {
-                ink->seg(
-                    x - 14.0 * u + l + 0.7,
-                    y - 11.0 * u + at,
-                    x - 14.0 * u + r - 0.7,
-                    y - 11.0 * u + at,
-                    0.8,
-                    0,
-                    0,
-                    colour,
-                    1,
-                )
-            }
-            at += 1.0
-        }
-    }
-}
-
-const HUD_FLOATS: usize = 32
-const HUD_PHASE: usize = 0
-const HUD_CHAIN: usize = 3
-const HUD_CHARGE: usize = 6
-const HUD_HEALTH: usize = 7
-const HUD_HEALTH_MAX: usize = 8
-const HUD_WAVE: usize = 9
-const HUD_ENEMIES: usize = 10
-const HUD_TIME: usize = 11
-const HUD_DASH: usize = 12
-const HUD_CAM_X: usize = 13
-const HUD_CAM_Y: usize = 14
-const HUD_CAM_ZOOM: usize = 15
-const HUD_SHAKE: usize = 16
-const HUD_TIME_SCALE: usize = 17
-const HUD_FLASH: usize = 18
-const HUD_ARENA_R: usize = 19
-const HUD_DANGER: usize = 20
-const HUD_PERCENT: usize = 21
-const HUD_TARGET: usize = 22
-const HUD_TIME_LEFT: usize = 23
-const HUD_MODE: usize = 24
-const HUD_ZEN_KILLS: usize = 25
-const HUD_PALETTE: usize = 27
-const HUD_STYLE: usize = 28
-const HUD_AVERAGE: usize = 29
-const HUD_NEXT_IN: usize = 30
-const HUD_SWARM: usize = 31
-
 #c(never_blocks)
-fn (ink: mut Ink)->percent_block(
-    input: HudIn,
-    cy: f32,
-    initial_size: f32,
-    alpha: f32,
-    line: bool,
-    target: f32,
-) {
-    var size: f32 = initial_size
-    let width: f32 = f32(input.w)
-    var b = ""
-    b = "${ink.counter.shown:.1}"
-    if ink.counter.shown >= 99.95 {
-        b = "100"
-    }
-    let maxw: f32 = width * 0.88
-
-    let w: f32 = text_width("88.8%", size)
-    if w > maxw {
-        size *= maxw / w
-    }
-    size *= (1 + (0.07 * ink.counter.tick)) + (0.10 * ink.counter.burst)
-    let colour: Tint = shade(
-        ink.counter.passed,
-        AMBER.blend(WHITE, 0.25 + (0.6 * ink.counter.burst)),
-        WHITE.blend(CYAN, 0.25),
-    )
-    let num: f32 = size
-    let sign: f32 = size * 0.46
-    let total: f32 = (text_width(b, num) + (num * 0.22)) + text_width("%", sign)
-    let x: f32 = (width * 0.5) - (total * 0.5)
-    ink->text(b, x, cy - (size * 0.5), num, 0, 0.135, size * 0.13, colour, alpha)
-    ink->text(
-        "%",
-        (x + text_width(b, num)) + (num * 0.22),
-        cy - (size * 0.5),
-        sign,
-        0,
-        0.15,
-        size * 0.08,
-        colour,
-        alpha,
-    )
-    if !line {
-        return
-    }
-    let length: f32 = math::min(width * 0.8, size * 5.4)
-    let x0: f32 = (width * 0.5) - (length * 0.5)
-    let y: f32 = cy + (size * 0.82)
-    let th: f32 = math::max(size * 0.030, 1.2)
-    let p: f32 = ink.counter.shown / 100
-    ink->seg(x0, y, x0 + length, y, th * 0.5, 0, 0.5, DIM, 0.35 * alpha)
-    if p > 0.002 {
-        ink->seg(x0, y, x0 + (length * p), y, th * 1.5, size * 0.08, 0.5, colour, alpha)
-        ink->seg(x0 + (length * p), y, x0 + (length * p), y, th * 3, size * 0.14, 0.3, WHITE, alpha)
-    }
-    let tx: f32 = x0 + ((length * target) / 100)
-    let k: f32 = size * 0.15
-    var t = ""
-    t = "TARGET ${target:.0}%"
-    if !ink.counter.passed {
-        ink->seg(tx, y - k, tx, y + k, th * 1.1, size * 0.05, 0.5, AMBER, alpha)
-        ink->text(
-            t,
-            tx,
-            y + (k * 1.7),
-            math::max(size * 0.19, 9),
-            0.5,
-            0.14,
-            size * 0.03,
-            AMBER,
-            alpha * 0.9,
-        )
-    } else {
-        if ink.counter.burst > 0.01 {
-            let t1: f32 = 1 - ink.counter.burst
-            for i in 0..<18 {
-                let a: f32 = ((f32(i)) * 0.349) + 0.17
-                let r0: f32 = (
-                    size * (0.10 + ((1.0 * ease_out(t1)) * (0.6 + (0.4 * c::sinf((f32(i)) * 7)))))
-                )
-                let r1: f32 = r0 + ((size * 0.22) * ink.counter.burst)
-                ink->seg(
-                    tx + (r0 * c::cosf(a)),
-                    y + (r0 * c::sinf(a)),
-                    tx + (r1 * c::cosf(a)),
-                    y + (r1 * c::sinf(a)),
-                    ((th * 1.2) * ink.counter.burst) + 0.5,
-                    size * 0.05,
-                    0,
-                    shade(i % 3 != 0, AMBER, WHITE),
-                    alpha * ink.counter.burst,
-                )
-            }
-            ink->arc(
-                tx,
-                y,
-                size * (0.1 + (1.5 * ease_out(t1))),
-                0,
-                6.2832,
-                ((th * 1.4) * ink.counter.burst) + 0.4,
-                size * 0.05,
-                AMBER,
-                (alpha * ink.counter.burst) * 0.8,
-            )
-        }
-    }
-}
-
-#c(never_blocks)
-fn (ink: mut Ink)->count_block(input: HudIn, cy: f32, initial_size: f32, alpha: f32, result: bool) {
-    var size: f32 = initial_size
-    let width: f32 = f32(input.w)
-    let digits: String = grouped(math::floor(f64(ink.counter.shown) + 0.5))
-    let b: String = caption_for(result, "+${digits}", digits)
-
-    let full: f32 = number_width(caption_for(result, "+8,888", "8,888"), size)
-    if full > (width * 0.80) {
-        size *= (width * 0.80) / full
-    }
-    let z: f32 = size * ((1 + (0.07 * ink.counter.tick)) + (0.10 * ink.counter.burst))
-    let colour: Tint = shade(
-        ink.counter.passed,
-        AMBER.blend(WHITE, 0.25 + (0.6 * ink.counter.burst)),
-        WHITE.blend(ink.accent, 0.25),
-    )
-    ink->number(b, width * 0.5, cy - (z * 0.5), z, width * 0.88, 0.135, z * 0.13, colour, alpha)
-    let y: f32 = cy + (size * 0.80)
-    let small: f32 = math::max(size * 0.19, 9)
-    if ((!result) && (ink.counter.mark > 0)) && (!ink.counter.passed) {
-        let t = "BEST ${grouped(ink.counter.mark)}"
-
-        ink->text(t, width * 0.5, y, small, 0.5, 0.14, size * 0.03, AMBER, alpha * 0.8)
-    }
-    if ink.counter.burst > 0.01 {
-        let t: f32 = 1 - ink.counter.burst
-        let th: f32 = math::max(size * 0.030, 1.2)
-        for i in 0..<24 {
-            let v: f32 = ((f32(i)) * 0.2618) + 0.1
-            let r0: f32 = (
-                size * (0.5 + ((1.5 * ease_out(t)) * (0.7 + (0.3 * c::sinf((f32(i)) * 7)))))
-            )
-            let r1: f32 = r0 + ((size * 0.25) * ink.counter.burst)
-            ink->seg(
-                (width * 0.5) + ((r0 * 1.8) * c::cosf(v)),
-                cy + (r0 * c::sinf(v)),
-                (width * 0.5) + ((r1 * 1.8) * c::cosf(v)),
-                cy + (r1 * c::sinf(v)),
-                ((th * 1.2) * ink.counter.burst) + 0.5,
-                size * 0.05,
-                0,
-                shade(i % 3 != 0, AMBER, WHITE),
-                alpha * ink.counter.burst,
-            )
-        }
-    }
-}
-
-#c(never_blocks)
-fn (ink: mut Ink)->slam(
-    s: String,
-    initial_x: f32,
-    initial_y: f32,
-    initial_size: f32,
-    ax: f32,
-    max_w: f32,
-    t: f32,
-    split: f32,
-    colour: Tint,
-    a: f32,
-) {
-    var size: f32 = initial_size
-    var y: f32 = initial_y
-    var x: f32 = initial_x
-    if t <= 0 {
-        return
-    }
-    var w: f32 = text_width(s, size)
-    if w > max_w {
-        y += (size * 0.5) * (1 - (max_w / w))
-        size *= max_w / w
-        w = max_w
-    }
-    let k: f32 = c::expf((-t) * 13)
-    let z: f32 = size * (1 + (0.5 * k))
-    let off: f32 = size * ((0.022 * split) + (0.35 * k))
-    let side: f32 = ((a * clamp01(t * 12)) * 0.85) * math::max(split, k)
-    y -= (z - size) * 0.5
-    x += w * (0.5 - ax)
-    ink->text(s, x - off, y, z, 0.5, 0.15, size * 0.14, MAG, side)
-    ink->text(s, x + off, y, z, 0.5, 0.15, size * 0.14, CYAN, side)
-    ink->text(
-        s,
-        x,
-        y,
-        z,
-        0.5,
-        choose(split > 0, 0.10, 0.14),
-        choose(split > 0, 0, size * 0.2),
-        colour,
-        a * clamp01(t * 12),
-    )
-}
-
-#c(never_blocks)
-fn (ink: mut Ink)->intro(
-    input: HudIn,
-    metrics: []f32,
-    clock: IntroTimes,
-    stage: i32,
-    target: f32,
-    tall: bool,
-    scale: f32,
-) {
-    let width: f32 = f32(input.w)
-    let height: f32 = f32(input.h)
-    let t: f32 = input.intro
-    let gone: f32 = clamp01((t - clock.push) / 0.45)
-    let a: f32 = 1 - smooth(gone)
-    let fly: f32 = 1 + ((0.35 * gone) * gone)
-    let foes: i32 = input.intro_foes
-    let all: i32 = i32(metrics[HUD_ENEMIES])
-    let done: bool = foes >= all
-    var b = ""
-    let num: String = grouped(f64(foes))
-    let full: String = grouped(f64(all))
-    let name: String = STAGE_NAMES.get(usize(stage)) ?? ""
-    let ax: f32 = choose(tall, 0.5, 0)
-    let x: f32 = choose(tall, width * 0.5, (width * 0.06) - (((width * 0.10) * gone) * gone))
-    let max_w: f32 = (width * (choose(tall, 0.86, 0.345))) * fly
-    let seen: f32 = clamp01((t - clock.count) * 10)
-    let beat: f32 = choose(done, c::expf((-(t - clock.counted)) * 8), 0)
-    var big: f32 = (choose(tall, scale * 10, scale * 13)) * fly
-    var digits: f32 = (choose(tall, scale * 11, scale * 17)) * fly
-    var w: f32 = text_width(full, digits)
-    if w > max_w {
-        digits *= max_w / w
-    }
-    let label: f32 = (scale * (choose(tall, 4.2, 5))) * fly
-    let y1: f32 = choose(
-        tall,
-        math::max((height * 0.5) - (scale * 64), scale * INTRO_TOP) - ((scale * 64) * (fly - 1)),
-        (height * 0.5) - ((scale * 33) * fly),
-    )
-    let y2: f32 = choose(
-        tall,
-        math::min((height * 0.5) + (scale * 42), height - (scale * INTRO_BELOW))
-        + ((scale * 42) * (fly - 1)),
-        (height * 0.5) + ((scale * 1) * fly),
-    )
-    b = "STAGE ${stage}"
-    ink->slam(b, x, y1, label, ax, max_w, t, 0, AMBER, a)
-    w = text_width(name, big)
-    if w > max_w {
-        big *= max_w / w
-    }
-    ink->slam(name, x, y1 + (label * 1.9), big, ax, max_w, t - 0.10, 1, WHITE, a)
-    let z: f32 = digits * (1 + (0.10 * beat))
-    let x0: f32 = (
-        (x - (text_width(full, digits) * ax))
-        + ((text_width(full, digits) - text_width(num, z)) * (choose(tall, 0.5, 0)))
-    )
-    ink->text(
-        num,
-        x0,
-        y2 - ((z - digits) * 0.5),
-        z,
-        0,
-        0.14,
-        digits * (0.10 + (0.16 * beat)),
-        shade(done, WHITE.blend(MAG, 0.5 * beat), MAG.blend(WHITE, 0.30)),
-        a * seen,
-    )
-    ink->text(
-        "HOSTILES",
-        x,
-        (y2 + digits) + (label * 1.15),
-        label,
-        ax,
-        0.14,
-        0,
-        shade(done, WHITE, MAG.blend(WHITE, 0.3)),
-        a * seen,
-    )
-    b = "TAKE ${target:.0}%"
-    ink->slam(
-        b,
-        x,
-        (y2 + digits) + (label * 3.4),
-        label * 1.35,
-        ax,
-        max_w,
-        (t - clock.counted) - 0.06,
-        0,
-        AMBER,
-        a,
-    )
-}
-
-#c(never_blocks)
-fn (ink: mut Ink)->intro_zen(
-    input: HudIn,
-    metrics: []f32,
-    clock: IntroTimes,
-    swarm: i32,
-    tall: bool,
-    scale: f32,
-) {
-    let width: f32 = f32(input.w)
-    let height: f32 = f32(input.h)
-    let t: f32 = input.intro
-    let gone: f32 = clamp01((t - clock.push) / 0.35)
-    let a: f32 = 1 - smooth(gone)
-    let fly: f32 = 1 + ((0.35 * gone) * gone)
-    let done: bool = input.intro_foes >= (i32(metrics[HUD_ENEMIES]))
-    var b = ""
-    let all: String = grouped(f64(metrics[HUD_ENEMIES]))
-    var size: f32 = (choose(tall, scale * 13, scale * 15)) * fly
-    var w: f32 = number_width(all, size)
-    let max_w: f32 = (width * (choose(tall, 0.86, 0.345))) * fly
-    if w > max_w {
-        size *= max_w / w
-        w = max_w
-    }
-    let x: f32 = choose(
-        tall,
-        width * 0.5,
-        ((width * 0.06) + (w * 0.5)) - (((width * 0.10) * gone) * gone),
-    )
-    let y: f32 = choose(
-        tall,
-        math::max((height * 0.5) - (scale * 62), scale * INTRO_TOP),
-        (height * 0.5) - ((scale * 16) * fly),
-    )
-    let label: f32 = (scale * (choose(tall, 3.4, 4))) * fly
-    let beat: f32 = choose(done, c::expf((-(t - clock.counted)) * 8), 0)
-    b = "SWARM ${swarm}"
-    let accent: Tint = ink.accent
-    ink->text(
-        b,
-        choose(tall, x, x - (w * 0.5)),
-        y,
-        label,
-        choose(tall, 0.5, 0),
-        0.14,
-        label * 0.2,
-        accent,
-        a * clamp01(t * 12),
-    )
-    b = grouped(f64(input.intro_foes))
-    ink->number(
-        b,
-        x,
-        (y + (label * 2.0)) - ((size * 0.05) * beat),
-        size * (1 + (0.10 * beat)),
-        width,
-        0.14,
-        size * (0.10 + (0.16 * beat)),
-        ink.accent.blend(WHITE, choose(done, 1 - (0.4 * beat), 0.5)),
-        a * clamp01((t - clock.count) * 14),
-    )
-}
-
-fn (ink: mut Ink)->choice(
-    input: HudIn,
-    b: HudBox,
-    name: String,
-    sub: String,
-    score: String,
-    more: String,
-    colour: Tint,
-    on: bool,
-    pulse: f32,
-) {
-    let scale: f32 = b.h / 12.5
-    let x: f32 = b.x + (scale * 3.6)
-    let right: f32 = (b.x + b.w) - (scale * 3.6)
-    let touch: bool = input.device == DEVICE_TOUCH
-    let lit: f32 = choose(on, 1, choose(touch, 0.55, 0))
-    ink->fill(b.x, b.y, b.w, b.h, scale * 2.4, BLACK, 0.78)
-    if lit > 0 {
-        ink->fill(
-            b.x + (scale * 0.4),
-            b.y + (scale * 0.4),
-            b.w - (scale * 0.8),
-            b.h - (scale * 0.8),
-            scale * 2.1,
-            colour,
-            0.16 * lit,
-        )
-    }
-    ink->box(
-        b.x,
-        b.y,
-        b.w,
-        b.h,
-        scale * 2.4,
-        scale * (0.13 + (0.13 * lit)),
-        DIM.blend(colour, 0.35 + (0.65 * lit)),
-        choose(on, 0.7 + (0.3 * pulse), 0.8),
-    )
-    ink->text(
-        name,
-        x,
-        b.y + (scale * 2.85),
-        scale * 3.6,
-        0,
-        0.15,
-        scale * (0.5 + (0.9 * lit)),
-        DIM.blend(colour, 0.45 + (0.55 * lit)),
-        1,
-    )
-    ink->text(sub, x, b.y + (scale * 8.1), scale * 2.0, 0, 0.13, 0, WHITE, 0.72 + (0.23 * lit))
-    let room: f32 = ((right - x) - text_width(name, scale * 3.6)) - (scale * 2.4)
-    var s: f32 = scale * 2.0
-    let w: f32 = text_width(score, s)
-    if w > room {
-        s *= room / w
-    }
-    ink->text(score, right, b.y + (scale * 2.7), s, 1, 0.14, 0, WHITE, 0.95)
-    ink->text(more, right, b.y + (scale * 5.5), scale * 1.35, 1, 0.13, 0, DIM, 0.95)
-}
-
-#c(never_blocks)
-fn (ink: mut Ink)->corner(input: HudIn) {
-    let b: HudBox = pause_button(input.w, input.h, input.safe_left, input.safe_top)
-    let cx: f32 = b.x + (b.w * 0.5)
-    let cy: f32 = b.y + (b.h * 0.5)
-    let k: f32 = b.w * 0.15
-    let line: f32 = math::max(b.w * 0.022, 0.8)
-    ink->arc(cx, cy, b.w * 0.44, 0, 6.2832, line, 0, DIM, 0.65)
-    for i in [_]i32([-1, 1]) {
-        ink->seg(
-            cx + ((k * 0.62) * (f32(i))),
-            cy - k,
-            cx + ((k * 0.62) * (f32(i))),
-            cy + k,
-            line * 1.9,
-            0,
-            0.4,
-            WHITE,
-            0.85,
-        )
-    }
-}
-
-fn (ink: mut Ink)->toggle(b: HudBox, name: String, on: bool, here: bool, scale: f32) {
-    ink->fill(b.x, b.y, b.w, b.h, scale * 2, BLACK, 0.78)
-    if here {
-        ink->fill(
-            b.x + (scale * 0.4),
-            b.y + (scale * 0.4),
-            b.w - (scale * 0.8),
-            b.h - (scale * 0.8),
-            scale * 1.7,
-            CYAN,
-            0.14,
-        )
-    }
-    ink->box(
-        b.x,
-        b.y,
-        b.w,
-        b.h,
-        scale * 2,
-        scale * (choose(here, 0.24, 0.13)),
-        shade(here, CYAN, DIM),
-        choose(here, 1, 0.7),
-    )
-    let cx: f32 = b.x + (b.w * 0.5)
-    ink->text(name, cx, b.y + (scale * 2.2), scale * 1.5, 0.5, 0.13, 0, WHITE, 0.9)
-    ink->text(
-        caption_for(on, "ON", "OFF"),
-        cx,
-        b.y + (scale * 5.3),
-        scale * 2.3,
-        0.5,
-        0.15,
-        choose(on, scale * 0.7, 0),
-        shade(on, CYAN, DIM),
-        choose(on, 1, 0.8),
-    )
-}
-
-#c(never_blocks)
-fn (ink: mut Ink)->pause_screen(
-    input: HudIn,
-    metrics: []f32,
-    stage: i32,
-    zen: bool,
-    touch: bool,
-    scale: f32,
-) {
-    let at: [5]HudBox = menu_buttons(input.w, input.h, true)
-    let cx: f32 = (f32(input.w)) * 0.5
-    let y: f32 = at[0].y
-    var b = ""
-
-    ink->text("PAUSED", cx, y - (scale * 18), scale * 7, 0.5, 0.14, scale * 1.6, WHITE, 1)
-    if zen {
-        b = "SWARM ${stage}.  ${grouped(input.zen_total)} KILLS"
-    } else {
-        b = "STAGE ${stage}.  TARGET ${metrics[HUD_TARGET]:.0}%"
-    }
-    ink->text(b, cx, y - (scale * 7), scale * 2, 0.5, 0.13, 0, DIM, 1)
-    ink->choice(
-        input,
-        at[0],
-        "RESUME",
-        "GO ON WHERE YOU WERE.",
-        "",
-        "",
-        CYAN,
-        (!touch) && (input.pick == 0),
-        1,
-    )
-    ink->choice(
-        input,
-        at[1],
-        "QUIT",
-        caption_for(zen, "TO THE TITLE. NOTHING IS LOST.", "TO THE TITLE."),
-        "",
-        "",
-        AMBER,
-        (!touch) && (input.pick == 1),
-        1,
-    )
-    let switches: [3]String = ["MUSIC", "SOUND", "SCREEN SHAKE"]
-    for i in 0..<3 {
-        ink->toggle(
-            at[2 + i],
-            switches[i],
-            (input.off & (1 << i32(i))) == 0,
-            (!touch) && (input.pick == (2 + i32(i))),
-            scale,
-        )
-    }
-}
-
-#c(never_blocks)
-fn (ink: mut Ink)->hud_build(input: HudIn, metrics: []f32, clock: IntroTimes, fps: String) {
-    let phase: i32 = i32(metrics[HUD_PHASE])
-    let stage: i32 = i32(metrics[HUD_WAVE])
+fn (ink: mut Ink)->hud_build(input: Hud, metrics: Metrics, clock: IntroTimes, fps: String) {
     let width: f32 = f32(input.w)
     let height: f32 = f32(input.h)
     let scale: f32 = hud_scale(input.w, input.h)
-    let cx: f32 = width * 0.5
-    var b = ""
-
-    let zen: bool = metrics[HUD_MODE] == 1
-    let tall: bool = height > (width * 1.1)
+    let layout = Layout{
+        width: width,
+        height: height,
+        scale: scale,
+        cx: width * 0.5,
+        tall: height > width * 1.1,
+        pulse: 0.72 + 0.28 * c::sinf(input.time * 4.2),
+        alpha: ease_out(ink.counter.since * 3.5),
+    }
     if fps.len() != 0 {
         ink->text(fps, scale * 3, height - (scale * 2.6), scale * 1.3, 0, 0.13, 0, WHITE, 0.85)
     }
-    if phase != ink.counter.phase {
-        if (phase == i32(PHASE_CHAIN)) || (phase == i32(PHASE_HERD)) {
-            ink.counter.shown = 0
-            ink.counter.passed = false
-            ink.counter.burst = 0
-            ink.counter.mark = input.zen_best
-        }
-        if phase == i32(PHASE_HERD) {
-            ink.counter.total = input.zen_total
-        }
-        ink.counter.phase = phase
-        ink.counter.since = 0
-        ink.counter.introduced = false
-    } else {
-        ink.counter.since += input.dt
-    }
-    let target: f32 = metrics[HUD_TARGET]
-    let pct: f32 = metrics[HUD_PERCENT]
-    let goal: f32 = choose(zen, metrics[HUD_CHAIN], pct)
-    let one: f32 = choose(zen, 100 / math::max(metrics[HUD_SWARM], 1), 1)
-    ink.counter.now = false
-    if (
-        ((phase == i32(PHASE_CHAIN)) || (phase >= i32(PHASE_CLEARED)))
-        || (phase == i32(PHASE_FAILED))
-    ) {
-        let was: f32 = ink.counter.shown
-        ink.counter.shown += (goal - ink.counter.shown) * (1 - c::expf((-input.dt) * 14))
-        if ((goal - ink.counter.shown) * one) < 0.05 {
-            ink.counter.shown = goal
-        }
-        ink.counter.tick = math::max(
-            ink.counter.tick * c::expf((-input.dt) * 10),
-            clamp01(((ink.counter.shown - was) * one) * 0.9),
-        )
-        if (
-            (!ink.counter.passed)
-            && (
-                (zen && (ink.counter.mark > 0) && (f64(ink.counter.shown) > ink.counter.mark))
-                || (!zen && (target > 0) && (ink.counter.shown >= target))
-            )
-        ) {
-            ink.counter.passed = true
-            ink.counter.now = true
-            ink.counter.burst = 1
-        }
-    }
-    ink.counter.burst = math::max(0, ink.counter.burst - (input.dt * 1.25))
-    let in_a: f32 = ease_out(ink.counter.since * 3.5)
-    let pulse: f32 = 0.72 + (0.28 * c::sinf(input.time * 4.2))
-    let touch: bool = input.device == DEVICE_TOUCH
-    let gamepad: bool = input.device == DEVICE_PAD
-    let action: String = caption_for(
-        touch,
-        "TAP",
-        caption_for(gamepad, "PRESS A", "SPACE OR CLICK"),
-    )
-    let logo = "KOVAGEDDON"
     if input.card {
-        let sz: f32 = (width * 0.87) / text_width(logo, 1)
-        let y: f32 = height * 0.07
-        let off: f32 = sz * 0.028
-        ink->text(logo, cx - off, y, sz, 0.5, 0.15, sz * 0.17, MAG, 0.85)
-        ink->text(logo, cx + off, y, sz, 0.5, 0.15, sz * 0.17, CYAN, 0.85)
-        ink->text(logo, cx, y, sz, 0.5, 0.085, 0, WHITE, 1)
-        ink->text(
-            "ONE BLAST. KILL THEM ALL.",
-            cx,
-            y + (sz * 1.36),
-            scale * 5.2,
-            0.5,
-            0.15,
-            scale * 0.7,
-            WHITE,
-            1,
-        )
+        ink->title_card(layout)
         return
     }
-    if input.paused {
-        ink->pause_screen(input, metrics, stage, zen, touch, scale)
-        if input.muted {
-            ink->text("MUTED", scale * 4, height - (scale * 5.5), scale * 1.3, 0, 0.13, 0, DIM, 0.6)
+    if input.menu.paused {
+        ink->pause_screen(input, metrics, layout)
+    } else if metrics.phase == Phase.Title {
+        ink->title_screen(input, layout)
+    } else if input.intro.active {
+        if metrics.zen {
+            ink->intro_zen(input.intro, metrics, clock, layout)
+        } else {
+            ink->intro_challenge(input.intro, metrics, clock, layout)
         }
-        return
+    } else if metrics.phase == Phase.Herd {
+        ink->herding(input, metrics, layout)
+        ink->gauges(input, metrics, layout)
+        ink->touch_overlay(input, metrics, layout)
+    } else if metrics.phase == Phase.Chain {
+        ink->chain_score(metrics, layout)
+    } else if metrics.zen {
+        ink->zen_result(input, metrics, layout)
+    } else {
+        ink->challenge_result(input, metrics, layout)
     }
-    if phase == i32(PHASE_TITLE) {
-        let flat: bool = (!tall) && (height < 520)
-        let sz: f32 = math::min(
-            height * (choose(flat, 0.17, 0.19)),
-            (width * (choose(tall, 0.90, 0.72))) / text_width(logo, 1),
-        )
-        let y: f32 = height * (choose(tall, 0.11, 0.10))
-        let g: f32 = (c::sinf(input.time * 1.3) * 0.5) + 0.5
-        let off: f32 = sz * (0.022 + (0.012 * g))
-        ink->text(logo, cx - off, y, sz * 1.0, 0.5, 0.15, sz * 0.17, MAG, 0.85)
-        ink->text(logo, cx + off, y, sz, 0.5, 0.15, sz * 0.17, CYAN, 0.85)
-        ink->text(logo, cx, y, sz, 0.5, 0.085, 0, WHITE, 1)
+    if metrics.phase.corner_shown(metrics.zen, input.intro.active, input.menu.paused) {
+        ink->corner(input)
+    }
+    if input.menu.muted {
+        ink->text("MUTED", scale * 4, height - (scale * 5.5), scale * 1.3, 0, 0.13, 0, DIM, 0.6)
+    }
+}
+
+#c(never_blocks)
+fn (ink: mut Ink)->herding(input: Hud, metrics: Metrics, layout: Layout) {
+    var caption = ""
+    if (!ink.counter.introduced) && (ink.counter.since < 1.3) {
+        if metrics.zen {
+            caption = "SWARM ${metrics.stage}"
+        } else {
+            caption = "STAGE ${metrics.stage}"
+        }
         ink->text(
-            "ONE BLAST. KILL THEM ALL.",
-            cx,
-            y + (sz * 1.45),
-            scale * 2.5,
+            caption,
+            layout.cx,
+            layout.height * 0.24,
+            layout.scale * 4.2,
+            0.5,
+            0.14,
+            layout.scale * 1.2,
+            WHITE,
+            layout.alpha * clamp01((1.3 - ink.counter.since) * 1.6),
+        )
+    }
+    let margin: f32 = layout.scale * 4
+    let left: f32 = math::max(metrics.time_left, 0)
+    let urgent: f32 = clamp01((10 - left) / 10)
+    let size: f32 = layout.scale * 2.0
+    var beat: f32 = 0
+    if left < 10 {
+        beat = c::expf(-6 * (c::ceilf(left) - left))
+        caption = "${left:.1}"
+    } else {
+        caption = "${c::ceilf(left):.0}"
+    }
+    let label_x: f32 = input.safe_left + (layout.scale * 11)
+    let top: f32 = margin + input.safe_top
+    let late: Tint = choose(metrics.zen, AMBER, RED)
+    if metrics.zen {
+        ink->number(
+            grouped(ink.counter.total),
+            layout.cx,
+            top - (margin * 0.2),
+            layout.scale * 5.4,
+            layout.width - (layout.scale * 46),
+            0.135,
+            layout.scale * 1.3,
+            WHITE.blend(ink.accent, 0.25),
+            layout.alpha,
+        )
+        ink->text(
+            "TOTAL KILLS",
+            layout.cx,
+            top + (layout.scale * 6.4),
+            layout.scale * 1.4,
             0.5,
             0.13,
-            scale * 0.7,
-            WHITE,
-            0.95,
+            0,
+            DIM,
+            layout.alpha,
         )
-
-        let at: [5]HudBox = menu_buttons(input.w, input.h, false)
-        let top: f32 = (y + (sz * 1.45)) + (scale * 6)
-        let room: f32 = (at[0].y - (scale * (choose(touch, 5, 3)))) - top
-        let gh: f32 = math::min(room, choose(tall && touch, width * 0.95, height * 0.34))
-        ink->guide_draw(
-            input.device,
-            cx,
-            top + ((room - gh) * 0.5),
-            width * 0.94,
-            gh,
-            tall,
-            input.time,
-        )
-        var score = ""
-        var more = ""
-        if input.best_average > 0 {
-            score = "AVERAGE: ${input.best_average:.1}%"
-            more = "HIGHSCORE"
-        } else {
-            if input.best_stage > 0 {
-                score = "STAGE ${input.best_stage}: ${input.best_pct:.1}%"
-                more = "HIGHSCORE"
-            }
-        }
-        ink->choice(
-            input,
-            at[0],
-            "CHALLENGE",
-            "8 STAGES. HOW GOOD ARE YOU?",
-            score,
-            more,
-            AMBER,
-            (!touch) && (input.choice == 0),
-            pulse,
-        )
-        score = ""
-        more = ""
-        if input.zen_total > 0 {
-            score = grouped(input.zen_total)
-            more = "TOTAL KILLS"
-        }
-        ink->choice(
-            input,
-            at[1],
-            "ZEN",
-            "ENDLESS BLASTING.",
-            score,
-            more,
-            CYAN,
-            (!touch) && (input.choice == 1),
-            pulse,
+        ink->text("TIME", layout.width - margin, top, size * 0.8, 1, 0.13, 0, DIM, layout.alpha)
+        ink->text(
+            caption,
+            layout.width - margin,
+            top + (size * 1.35),
+            (size * 1.7) * (1 + ((0.2 * beat) * urgent)),
+            1,
+            0.14,
+            layout.scale * 0.6,
+            WHITE.blend(late, urgent),
+            layout.alpha,
         )
     } else {
-        if input.in_intro {
-            ink.counter.since = 0
-            ink.counter.introduced = true
-            if zen {
-                ink->intro_zen(input, metrics, clock, stage, tall, scale)
-            } else {
-                ink->intro(input, metrics, clock, stage, target, tall, scale)
-            }
-        } else {
-            if phase == i32(PHASE_HERD) {
-                if (!ink.counter.introduced) && (ink.counter.since < 1.3) {
-                    if zen {
-                        b = "SWARM ${stage}"
-                    } else {
-                        b = "STAGE ${stage}"
-                    }
-                    ink->text(
-                        b,
-                        cx,
-                        height * 0.24,
-                        scale * 4.2,
-                        0.5,
-                        0.14,
-                        scale * 1.2,
-                        WHITE,
-                        in_a * clamp01((1.3 - ink.counter.since) * 1.6),
-                    )
-                }
-                let m: f32 = scale * 4
-                let a: f32 = in_a
-                let left: f32 = math::max(metrics[HUD_TIME_LEFT], 0)
-                let urgent: f32 = clamp01((10 - left) / 10)
-                let sz: f32 = scale * 2.0
-                let beat: f32 = choose(
-                    left < 10,
-                    c::expf(
-                        (-6)
-                        * (choose((c::ceilf(left) - left) > 0, 1 - (left - c::floorf(left)), 0)),
-                    ),
-                    0,
-                )
-                if left < 10 {
-                    b = "${choose(left < 10, left, c::ceilf(left)):.1}"
-                } else {
-                    b = "${choose(left < 10, left, c::ceilf(left)):.0}"
-                }
-                let ml: f32 = input.safe_left + (scale * 11)
-                let mt: f32 = m + input.safe_top
-                let late: Tint = shade(zen, AMBER, RED)
-                if zen {
-                    ink->number(
-                        grouped(ink.counter.total),
-                        cx,
-                        mt - (m * 0.2),
-                        scale * 5.4,
-                        width - (scale * 46),
-                        0.135,
-                        scale * 1.3,
-                        WHITE.blend(ink.accent, 0.25),
-                        a,
-                    )
-                    ink->text(
-                        "TOTAL KILLS",
-                        cx,
-                        mt + (scale * 6.4),
-                        scale * 1.4,
-                        0.5,
-                        0.13,
-                        0,
-                        DIM,
-                        a,
-                    )
-                    ink->text("TIME", width - m, mt, sz * 0.8, 1, 0.13, 0, DIM, a)
-                    ink->text(
-                        b,
-                        width - m,
-                        mt + (sz * 1.35),
-                        (sz * 1.7) * (1 + ((0.2 * beat) * urgent)),
-                        1,
-                        0.14,
-                        scale * 0.6,
-                        WHITE.blend(late, urgent),
-                        a,
-                    )
-                } else {
-                    ink->text(
-                        b,
-                        cx,
-                        mt - (m * 0.2),
-                        scale * (5.4 + ((1.2 * beat) * urgent)),
-                        0.5,
-                        0.135,
-                        scale * 1.3,
-                        WHITE.blend(late, urgent),
-                        a,
-                    )
-                    ink->text("TARGET", width - m, mt, sz * 0.8, 1, 0.13, 0, DIM, a)
-                    b = "${target:.0}%"
-                    ink->text(
-                        b,
-                        width - m,
-                        mt + (sz * 1.35),
-                        sz * 1.7,
-                        1,
-                        0.14,
-                        scale * 0.6,
-                        AMBER,
-                        a,
-                    )
-                }
-                ink->text(caption_for(zen, "SWARM", "STAGE"), ml, mt, sz * 0.8, 0, 0.13, 0, DIM, a)
-                b = "${stage}"
-                ink->text(b, ml, mt + (sz * 1.35), sz * 1.7, 0, 0.14, scale * 0.6, WHITE, a)
-                let ch: f32 = clamp01(metrics[HUD_CHARGE])
-                let da: f32 = clamp01(metrics[HUD_DASH])
-                var y: f32 = height - (m * 1.1)
-                let length: f32 = math::min(scale * 42, width * 0.62)
-                let x0: f32 = cx - (length / 2)
-                if tall {
-                    y -= scale * 8
-                }
-                ink->seg(x0, y, x0 + length, y, scale * 0.22, 0, 0.4, DIM, 0.30 * a)
-                if ch > 0.005 {
-                    let cc: Tint = CYAN.blend(AMBER, ch)
-                    ink->seg(
-                        x0,
-                        y,
-                        x0 + (length * ch),
-                        y,
-                        scale * 0.55,
-                        scale * (1 + (1.6 * ch)),
-                        0.3,
-                        cc,
-                        a,
-                    )
-                    if ch > 0.99 {
-                        ink->seg(
-                            x0,
-                            y,
-                            x0 + length,
-                            y,
-                            scale * 0.55,
-                            scale * 2.8,
-                            0.3,
-                            WHITE,
-                            (a * (0.5 + (0.5 * c::sinf(input.time * 26)))) * 0.6,
-                        )
-                    }
-                }
-                var hm: i32 = i32(metrics[HUD_HEALTH_MAX])
-                var hp: i32 = i32(c::ceilf(metrics[HUD_HEALTH]))
-                if hm > 12 {
-                    hp = i32(c::ceilf((10.0 * (f32(hp))) / (f32(hm))))
-                    hm = 10
-                }
-                for i in 0..<hm {
-                    let x: f32 = x0 + (scale * (0.6 + (3.0 * (f32(i)))))
-                    let on: bool = i < hp
-                    ink->seg(
-                        x,
-                        y - (scale * 2.4),
-                        x + (scale * 1.7),
-                        y - (scale * 2.4),
-                        scale * 0.42,
-                        choose(on, scale * 0.8, 0),
-                        0.4,
-                        shade(on, shade(hp == 1, late, CYAN), DIM),
-                        choose(on, a * (choose(hp == 1, pulse, 1)), 0.22 * a),
-                    )
-                }
-                ink->seg(
-                    (x0 + length) - (scale * 9),
-                    y - (scale * 2.4),
-                    x0 + length,
-                    y - (scale * 2.4),
-                    scale * 0.16,
-                    0,
-                    0.3,
-                    DIM,
-                    0.3 * a,
-                )
-                ink->seg(
-                    (x0 + length) - ((scale * 9) * da),
-                    y - (scale * 2.4),
-                    x0 + length,
-                    y - (scale * 2.4),
-                    scale * 0.30,
-                    choose(da >= 1, scale * 0.8, 0),
-                    0.3,
-                    WHITE,
-                    (choose(da >= 1, 0.9, 0.45)) * a,
-                )
-                if input.kept {
-                    ink->text(
-                        caption_for(
-                            touch,
-                            "STILL CHARGED. HOLD, THEN LET GO.",
-                            "STILL CHARGED.  HOLD AGAIN, THEN LET GO.",
-                        ),
-                        cx,
-                        y - (scale * 9),
-                        scale * 1.8,
-                        0.5,
-                        0.13,
-                        scale * 0.4,
-                        AMBER,
-                        0.95,
-                    )
-                } else {
-                    if (stage <= 1) && (ink.counter.since < 7) {
-                        let f: f32 = clamp01(7 - ink.counter.since)
-                        ink->text(
-                            caption_for(
-                                touch,
-                                "GATHER THEM. HOLD, THEN LET GO.",
-                                caption_for(
-                                    gamepad,
-                                    "GATHER THEM.  HOLD A, THEN LET GO.",
-                                    "GATHER THEM.  HOLD CLICK, THEN LET GO.",
-                                ),
-                            ),
-                            cx,
-                            y - (scale * 9),
-                            scale * 1.8,
-                            0.5,
-                            0.13,
-                            scale * 0.4,
-                            WHITE,
-                            (0.9 * f) * a,
-                        )
-                    }
-                }
-            } else {
-                if phase == i32(PHASE_CHAIN) {
-                    if zen {
-                        ink->count_block(
-                            input,
-                            height * (choose(tall, 0.115, 0.070)),
-                            math::min(height * 0.080, width * 0.12),
-                            clamp01(ink.counter.since * 5),
-                            false,
-                        )
-                    } else {
-                        ink->percent_block(
-                            input,
-                            height * (choose(tall, 0.115, 0.070)),
-                            math::min(height * 0.080, width * 0.12),
-                            clamp01(ink.counter.since * 5),
-                            true,
-                            target,
-                        )
-                    }
-                } else {
-                    if zen {
-                        let grow: f32 = ease_out(ink.counter.since * 2.2)
-                        let y0: f32 = height * (choose(tall, 0.115, 0.070))
-                        let s0: f32 = math::min(height * 0.080, width * 0.12)
-                        let y1: f32 = height * (choose(tall, 0.29, 0.27))
-                        let sz: f32 = math::min(height * 0.20, width * 0.17)
-                        let y: f32 = (y1 + (sz * 0.72)) + (scale * 2.6)
-                        let a: f32 = in_a
-                        if ink.counter.since > 0.4 {
-                            ink.counter.total += (
-                                (input.zen_total - ink.counter.total)
-                                * (1 - c::exp(f64((-input.dt) * 5)))
-                            )
-                            if (input.zen_total - ink.counter.total) < 0.5 {
-                                ink.counter.total = input.zen_total
-                            }
-                        }
-                        ink->count_block(
-                            input,
-                            y0 + ((y1 - y0) * grow),
-                            s0 + ((sz - s0) * grow),
-                            1,
-                            true,
-                        )
-                        b = "${pct:.1}% OF SWARM ${stage}"
-                        ink->text(b, cx, y, scale * 2.0, 0.5, 0.13, 0, WHITE, a * 0.9)
-                        if input.new_best {
-                            ink->text(
-                                "NEW BEST BLAST",
-                                cx,
-                                y + (scale * 4.6),
-                                scale * 2.7,
-                                0.5,
-                                0.14,
-                                scale * 1.1,
-                                AMBER,
-                                a * (0.6 + (0.4 * pulse)),
-                            )
-                        } else {
-                            let t = "BEST BLAST ${grouped(input.zen_best)}"
+        ink->text(
+            caption,
+            layout.cx,
+            top - (margin * 0.2),
+            layout.scale * (5.4 + ((1.2 * beat) * urgent)),
+            0.5,
+            0.135,
+            layout.scale * 1.3,
+            WHITE.blend(late, urgent),
+            layout.alpha,
+        )
+        ink->text("TARGET", layout.width - margin, top, size * 0.8, 1, 0.13, 0, DIM, layout.alpha)
+        caption = "${metrics.score.target:.0}%"
+        ink->text(
+            caption,
+            layout.width - margin,
+            top + (size * 1.35),
+            size * 1.7,
+            1,
+            0.14,
+            layout.scale * 0.6,
+            AMBER,
+            layout.alpha,
+        )
+    }
+    ink->text(
+        choose(metrics.zen, "SWARM", "STAGE"),
+        label_x,
+        top,
+        size * 0.8,
+        0,
+        0.13,
+        0,
+        DIM,
+        layout.alpha,
+    )
+    caption = "${metrics.stage}"
+    ink->text(
+        caption,
+        label_x,
+        top + (size * 1.35),
+        size * 1.7,
+        0,
+        0.14,
+        layout.scale * 0.6,
+        WHITE,
+        layout.alpha,
+    )
+}
 
-                            ink->text(
-                                t,
-                                cx,
-                                y + (scale * 4.8),
-                                scale * 1.7,
-                                0.5,
-                                0.13,
-                                0,
-                                DIM,
-                                a * 0.9,
-                            )
-                        }
-                        ink->number(
-                            grouped(math::floor(ink.counter.total + 0.5)),
-                            cx,
-                            y + (scale * 11.5),
-                            scale * 6,
-                            width * 0.8,
-                            0.135,
-                            scale * 1.2,
-                            WHITE.blend(ink.accent, 0.45),
-                            a,
-                        )
-                        ink->text(
-                            "TOTAL KILLS",
-                            cx,
-                            y + (scale * 19.4),
-                            scale * 1.5,
-                            0.5,
-                            0.13,
-                            0,
-                            DIM,
-                            a,
-                        )
-                        b = "NEXT SWARM IN ${math::max(c::ceilf(metrics[HUD_NEXT_IN]), 1):.0}"
-                        let accent: Tint = ink.accent
-                        ink->text(
-                            b,
-                            cx,
-                            height - (scale * (choose(tall, 26, 17))),
-                            scale * 2.1,
-                            0.5,
-                            0.14,
-                            scale * 0.8,
-                            accent,
-                            clamp01((ink.counter.since - 0.4) * 4) * 0.9,
-                        )
-                    } else {
-                        let ok: bool = phase != i32(PHASE_FAILED)
-                        let grow: f32 = ease_out(ink.counter.since * 2.2)
-                        let y0: f32 = height * (choose(tall, 0.115, 0.070))
-                        let s0: f32 = math::min(height * 0.080, width * 0.12)
-                        ink->percent_block(
-                            input,
-                            y0 + (((height * (choose(tall, 0.30, 0.33))) - y0) * grow),
-                            s0 + (((height * 0.24) - s0) * grow),
-                            1,
-                            false,
-                            target,
-                        )
-                        let sz: f32 = math::min(height * 0.24, width * 0.17)
-                        let y: f32 = (
-                            ((height * (choose(tall, 0.30, 0.33))) + (sz * 0.5)) + (scale * 4.5)
-                        )
-                        let a: f32 = in_a
-                        if phase == i32(PHASE_FINISHED) {
-                            ink->text(
-                                "THE SWARM IS GONE",
-                                cx,
-                                y,
-                                scale * 3.2,
-                                0.5,
-                                0.14,
-                                scale * 1.2,
-                                AMBER,
-                                a,
-                            )
-                        } else {
-                            if ok {
-                                b = "STAGE ${stage} CLEARED"
-                            } else {
-                                b = "STAGE ${stage}"
-                            }
-                            ink->text(
-                                b,
-                                cx,
-                                y,
-                                scale * 3.2,
-                                0.5,
-                                0.14,
-                                scale * 1.1,
-                                shade(ok, AMBER, WHITE),
-                                a,
-                            )
-                        }
-                        if !ok {
-                            b = "${math::max(target - pct, 0.1):.1}% SHORT OF ${target:.0}%"
-                        } else {
-                            if metrics[HUD_AVERAGE] > 0 {
-                                b = "8/8,  ${metrics[HUD_AVERAGE]:.1}% AVERAGE"
-                            } else {
-                                b = "WITH ONE BLAST"
-                            }
-                        }
-                        ink->text(
-                            b,
-                            cx,
-                            y + (scale * 5.4),
-                            scale * 1.9,
-                            0.5,
-                            0.13,
-                            0,
-                            shade(ok, WHITE, MAG),
-                            a * 0.95,
-                        )
-                        if input.new_best && ok {
-                            ink->text(
-                                "NEW BEST",
-                                cx,
-                                y + (scale * 9.4),
-                                scale * 1.7,
-                                0.5,
-                                0.14,
-                                scale * 0.8,
-                                CYAN,
-                                a * pulse,
-                            )
-                        }
-                        b = "${action} TO ${caption_for(phase == i32(PHASE_FINISHED), "PLAY AGAIN", caption_for(ok, "GO ON", "RETRY"))}"
-                        ink->text(
-                            b,
-                            cx,
-                            height - (scale * (choose(tall, 26, 17))),
-                            scale * 2.7,
-                            0.5,
-                            0.14,
-                            scale * 1.1,
-                            CYAN,
-                            clamp01((ink.counter.since - 0.4) * 4) * pulse,
-                        )
-                    }
-                }
-            }
+#c(never_blocks)
+fn (ink: mut Ink)->gauges(input: Hud, metrics: Metrics, layout: Layout) {
+    let late: Tint = choose(metrics.zen, AMBER, RED)
+    let charge: f32 = clamp01(metrics.player.charge)
+    let dash: f32 = clamp01(metrics.player.dash)
+    var y: f32 = layout.height - (layout.scale * 4 * 1.1)
+    let length: f32 = math::min(layout.scale * 42, layout.width * 0.62)
+    let x0: f32 = layout.cx - (length / 2)
+    if layout.tall {
+        y -= layout.scale * 8
+    }
+    ink->seg(x0, y, x0 + length, y, layout.scale * 0.22, 0, 0.4, DIM, 0.30 * layout.alpha)
+    if charge > 0.005 {
+        let colour: Tint = CYAN.blend(AMBER, charge)
+        ink->seg(
+            x0,
+            y,
+            x0 + (length * charge),
+            y,
+            layout.scale * 0.55,
+            layout.scale * (1 + (1.6 * charge)),
+            0.3,
+            colour,
+            layout.alpha,
+        )
+        if charge > 0.99 {
+            ink->seg(
+                x0,
+                y,
+                x0 + length,
+                y,
+                layout.scale * 0.55,
+                layout.scale * 2.8,
+                0.3,
+                WHITE,
+                (layout.alpha * (0.5 + (0.5 * c::sinf(input.time * 26)))) * 0.6,
+            )
         }
     }
-    if (input.stick_on && (phase == i32(PHASE_HERD))) && (!input.in_intro) {
-        ink->arc(input.stick[0], input.stick[1], scale * 8, 0, 6.2832, scale * 0.12, 0, DIM, 0.45)
+    let health: u32 = metrics.player.health
+    for i in 0..<HEALTH_MAX {
+        let x: f32 = x0 + (layout.scale * (0.6 + (3.0 * (f32(i)))))
+        let on: bool = i < health
         ink->seg(
-            input.stick[2],
-            input.stick[3],
-            input.stick[2],
-            input.stick[3],
-            scale * 2.4,
-            scale,
+            x,
+            y - (layout.scale * 2.4),
+            x + (layout.scale * 1.7),
+            y - (layout.scale * 2.4),
+            layout.scale * 0.42,
+            choose(on, layout.scale * 0.8, 0),
+            0.4,
+            choose(on, choose(health == 1, late, CYAN), DIM),
+            choose(on, layout.alpha * (choose(health == 1, layout.pulse, 1)), 0.22 * layout.alpha),
+        )
+    }
+    ink->seg(
+        (x0 + length) - (layout.scale * 9),
+        y - (layout.scale * 2.4),
+        x0 + length,
+        y - (layout.scale * 2.4),
+        layout.scale * 0.16,
+        0,
+        0.3,
+        DIM,
+        0.3 * layout.alpha,
+    )
+    ink->seg(
+        (x0 + length) - ((layout.scale * 9) * dash),
+        y - (layout.scale * 2.4),
+        x0 + length,
+        y - (layout.scale * 2.4),
+        layout.scale * 0.30,
+        choose(dash >= 1, layout.scale * 0.8, 0),
+        0.3,
+        WHITE,
+        (choose(dash >= 1, 0.9, 0.45)) * layout.alpha,
+    )
+    if input.kept {
+        let hint: String = choose(
+            input.device == Device.Touch,
+            "STILL CHARGED. HOLD, THEN LET GO.",
+            "STILL CHARGED.  HOLD AGAIN, THEN LET GO.",
+        )
+        ink->text(
+            hint,
+            layout.cx,
+            y - layout.scale * 9,
+            layout.scale * 1.8,
+            0.5,
+            0.13,
+            layout.scale * 0.4,
+            AMBER,
+            0.95,
+        )
+    } else if metrics.stage <= 1 && ink.counter.since < 7 {
+        let fade: f32 = 0.9 * clamp01(7 - ink.counter.since)
+        ink->text(
+            input.device.hint(),
+            layout.cx,
+            y - layout.scale * 9,
+            layout.scale * 1.8,
+            0.5,
+            0.13,
+            layout.scale * 0.4,
+            WHITE,
+            fade * layout.alpha,
+        )
+    }
+}
+
+fn (device: Device).hint() String {
+    match device {
+        Device.Touch => return "GATHER THEM. HOLD, THEN LET GO."
+        Device.Pad => return "GATHER THEM.  HOLD A, THEN LET GO."
+        Device.Computer => return "GATHER THEM.  HOLD CLICK, THEN LET GO."
+    }
+}
+
+fn (ink: mut Ink)->touch_overlay(input: Hud, metrics: Metrics, layout: Layout) {
+    if input.stick.active {
+        ink->arc(
+            input.stick.origin_x,
+            input.stick.origin_y,
+            layout.scale * 8,
+            0,
+            6.2832,
+            layout.scale * 0.12,
+            0,
+            DIM,
+            0.45,
+        )
+        ink->seg(
+            input.stick.x,
+            input.stick.y,
+            input.stick.x,
+            input.stick.y,
+            layout.scale * 2.4,
+            layout.scale,
             0,
             CYAN,
             0.35,
         )
     }
-    if (touch && (phase == i32(PHASE_HERD))) && (!input.in_intro) {
-        let x: f32 = width - (scale * 10)
-        let y: f32 = height - (scale * (choose(tall, 34, 28)))
-        let da: f32 = clamp01(metrics[HUD_DASH])
+    if input.device == Device.Touch {
+        let x: f32 = layout.width - (layout.scale * 10)
+        let y: f32 = layout.height - (layout.scale * (choose(layout.tall, 34, 28)))
+        let da: f32 = clamp01(metrics.player.dash)
         ink->arc(
             x,
             y,
-            scale * 5.5,
+            layout.scale * 5.5,
             -1.5708,
             (-1.5708) + (6.2832 * da),
-            scale * 0.2,
-            choose(da >= 1, scale * 0.8, 0),
+            layout.scale * 0.2,
+            choose(da >= 1, layout.scale * 0.8, 0),
             WHITE,
             choose(da >= 1, 0.7, 0.35),
         )
-        ink->text("DASH", x, y - (scale * 0.8), scale * 1.6, 0.5, 0.13, 0, WHITE, 0.75)
+        ink->text(
+            "DASH",
+            x,
+            y - (layout.scale * 0.8),
+            layout.scale * 1.6,
+            0.5,
+            0.13,
+            0,
+            WHITE,
+            0.75,
+        )
     }
-    if corner_shown(phase, zen, input.in_intro, false) {
-        ink->corner(input)
-    }
-    if input.muted {
-        ink->text("MUTED", scale * 4, height - (scale * 5.5), scale * 1.3, 0, 0.13, 0, DIM, 0.6)
-    }
-    return
-}
-
-fn (ink: mut Ink)->hud_picture(w: i32, h: i32, hd: []f32, zen_total: f64) {
-    let width: f32 = f32(w)
-    let height: f32 = f32(h)
-    let scale: f32 = height / 100
-    let m: f32 = scale * 8
-    let zen: bool = hd[HUD_MODE] == 1
-    let ok: bool = hd[HUD_PHASE] != f32(PHASE_FAILED)
-    var b = ""
-    var caption = ""
-
-    let pct: f32 = hd[HUD_PERCENT]
-    let suffix: String = caption_for(zen, "KILLS", "%")
-    if zen {
-        b = grouped(f64(hd[HUD_CHAIN]))
-    } else {
-        if pct >= 99.95 {
-            b = "100"
-        } else {
-            b = "${pct:.1}"
-        }
-    }
-    if zen {
-        caption = "ZEN:  ${grouped(f64(zen_total))} TOTAL KILLS"
-    } else {
-        if hd[HUD_AVERAGE] > 0 {
-            caption = "8/8  AVERAGE ${hd[HUD_AVERAGE]:.1}%"
-        } else {
-            caption = "STAGE ${i32(hd[HUD_WAVE])}${caption_for(ok, " CLEARED", "")}"
-        }
-    }
-    let hot: Tint = shade(
-        zen,
-        WHITE.blend(ink.accent, 0.25),
-        shade(ok, AMBER.blend(WHITE, 0.3), WHITE.blend(CYAN, 0.25)),
-    )
-    let line: Tint = shade(zen, ink.accent, shade(ok, AMBER, WHITE))
-    var size: f32 = scale * 30
-    let ls: f32 = scale * 8.5
-    var ts: f32 = scale * 7
-    let us: f32 = choose(zen, 0.34, 0.46)
-    let gap: f32 = choose(zen, 0.24, 0.22)
-    let off: f32 = ls * 0.028
-    let small: f32 = scale * 3.7
-    var all: f32 = (text_width(b, size) + (size * gap)) + text_width(suffix, size * us)
-    let room: f32 = width * 0.56
-    if all > room {
-        size *= room / all
-        all = room
-    }
-    let x: f32 = m + (size * 0.07)
-    let y: f32 = (height * 0.52) - (size * 0.5)
-    let ly: f32 = m * 0.95
-    let ty: f32 = (y + size) + (scale * (choose(zen, 8, 6.5)))
-    let by: f32 = (height - (m * 0.8)) - small
-    if text_width(caption, ts) > room {
-        ts *= room / text_width(caption, ts)
-    }
-    ink->seg(
-        x + (size * 0.2),
-        y + (size * 0.5),
-        (x + all) - (size * 0.4),
-        y + (size * 0.5),
-        size * 0.3,
-        size * 0.42,
-        1,
-        BLACK,
-        0.9,
-    )
-    ink->seg(
-        m,
-        ty + (ts * 0.5),
-        m + text_width(caption, ts),
-        ty + (ts * 0.5),
-        ts * 0.5,
-        scale * 7,
-        1,
-        BLACK,
-        0.9,
-    )
-    ink->seg(
-        m,
-        ly + (ls * 0.5),
-        m + text_width("KOVAGEDDON", ls),
-        ly + (ls * 0.5),
-        ls * 0.5,
-        scale * 7,
-        1,
-        BLACK,
-        0.9,
-    )
-    ink->seg(0, height, width, height, scale * 9, scale * 7, 1, BLACK, 1)
-    ink->text("KOVAGEDDON", m - off, ly, ls, 0, 0.15, ls * 0.17, MAG, 0.85)
-    ink->text("KOVAGEDDON", m + off, ly, ls, 0, 0.15, ls * 0.17, CYAN, 0.85)
-    ink->text("KOVAGEDDON", m, ly, ls, 0, 0.085, 0, WHITE, 1)
-    ink->text(b, x, y, size, 0, 0.14, size * 0.12, hot, 1)
-    ink->text(
-        suffix,
-        (x + text_width(b, size)) + (size * gap),
-        choose(zen, y + (size * (1 - us)), y),
-        size * us,
-        0,
-        0.15,
-        size * 0.07,
-        hot,
-        1,
-    )
-    ink->text(caption, m, ty, ts, 0, 0.14, ts * 0.2, line, 1)
-    ink->text("GAMES.KOVALANG.ORG/KOVAGEDDON", m, by, small, 0, 0.145, 0, WHITE, 1)
-    ink->text("BUILT WITH KOVA", width - m, by, small, 1, 0.145, 0, WHITE, 1)
-    let icon: f32 = small * 1.7
-    ink->kova_icon(
-        ((width - m) - text_width("BUILT WITH KOVA", small)) - (icon * 1.35),
-        (by + (small * 0.5)) - (icon * 0.5),
-        icon,
-    )
-    return
 }

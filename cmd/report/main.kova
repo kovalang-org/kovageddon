@@ -11,7 +11,6 @@ import std::time
 import swarm
 
 const FRAME: f32 = 0.016667
-const HUD: usize = 24
 const ROOM: usize = 200000
 
 fn arg(args: []String, at: usize, standard: u32) u32 {
@@ -30,26 +29,21 @@ fn main(args: []String, io: std::Io) !std::IoError {
     }
 }
 
-fn read_hud(g: swarm::Game, hud: mut []f32) {
-    g.hud(mut hud)
-}
-
 fn run(stage: u32, seed: u32, io: std::Io) !std::IoError {
     var g: swarm::Game = swarm::Game.new(u64(seed))
     g->start_stage(stage)
-    var hud = List<f32>.filled(HUD, 0.0)
     try stdout::print("t,phase,awake,tight,health,percent,scale,danger,x,y\n", io)
     for frame in 0..<4000 {
         g->frame(FRAME, 0.0, 0.0, 0.0, 0.0, 8)
-        read_hud(g, mut hud)
-        if frame % 60 == 59 || hud[0] == 2.0 || hud[0] >= 4.0 {
+        let hud: swarm::Metrics = g.metrics()
+        if frame % 60 == 59 || hud.phase.result() {
             let s: swarm::Shape = g.shape()
             try stdout::print(
-                "${hud[11]:.1},${hud[0]},${s.awake:.2},${s.tight:.2},${hud[7]},${hud[21]:.1},${hud[17]:.2},${hud[20]:.2},${hud[13]:.0},${hud[14]:.0}\n",
+                "${hud.elapsed:.1},${f32(hud.phase.code())},${s.awake:.2},${s.tight:.2},${f32(hud.player.health)},${hud.score.percent:.1},${hud.scene.time_scale:.2},${hud.player.danger:.2},${hud.scene.cam_x:.0},${hud.scene.cam_y:.0}\n",
                 io,
             )
         }
-        if hud[0] == 2.0 || hud[0] >= 4.0 {
+        if hud.phase.result() {
             break
         }
     }
@@ -67,6 +61,7 @@ const WAYS: [8]String = [
 ]
 
 struct Outcome {
+    target: f64,
     percent: f64,
     used: f64,
     chain: f64,
@@ -86,14 +81,13 @@ fn compare(seeds: u32, only: u32, io: std::Io) !std::IoError {
             continue
         }
         for way, name in WAYS {
-            var sum = Outcome{ percent: 0.0, used: 0.0, chain: 0.0, health: 0.0 }
+            var sum = Outcome{ target: 0, percent: 0.0, used: 0.0, chain: 0.0, health: 0.0 }
             var all = List<f64>.new()
             var cleared: u32 = 0
             var target: f64 = 0.0
             for seed in 1..=seeds {
-                var hud = List<f32>.filled(HUD, 0.0)
-                let r: Outcome = play(way, stage, u64(seed), mut hud)
-                target = f64(hud[22])
+                let r: Outcome = play(way, stage, u64(seed))
+                target = r.target
                 sum.percent += r.percent
                 sum.used += r.used
                 sum.chain += r.chain
@@ -141,29 +135,29 @@ fn Hands.new(late: usize, shaky: f64, from: f64, limit: f64, seed: u64) Hands {
 }
 
 // One stage from its start to its result.
-fn play(way: usize, stage: u32, seed: u64, hud: mut []f32) Outcome {
+fn play(way: usize, stage: u32, seed: u64) Outcome {
     var g: swarm::Game = swarm::Game.new(seed)
     g->start_stage(stage)
     var used: f64 = 0.0
     var chain: f64 = 0.0
     var health: f64 = 0.0
-    read_hud(g, mut hud)
-    let limit = f64(hud[23])
-    let arena = f64(hud[19])
+    var hud: swarm::Metrics = g.metrics()
+    let limit = f64(hud.time_left)
+    let arena = f64(hud.scene.arena)
     var clumsy: Hands = Hands.new(12, 0.6, 0.667, limit, seed)
     var decent: Hands = Hands.new(7, 0.25, 0.85, limit, seed)
     for _ in 0..<8000 {
-        read_hud(g, mut hud)
-        if hud[0] == 2.0 || hud[0] >= 4.0 {
+        hud = g.metrics()
+        if hud.phase.result() {
             break
         }
-        if hud[0] == 1.0 {
-            used = f64(hud[11])
-            health = f64(hud[7])
+        if hud.phase == swarm::Phase.Herd {
+            used = f64(hud.elapsed)
+            health = f64(hud.player.health)
         } else {
             chain += f64(FRAME)
         }
-        let t = f64(hud[11])
+        let t = f64(hud.elapsed)
         let last: bool = t > limit - 3.0 && t < limit - 1.6
         var turn: f64 = 0.0
         var buttons: u32 = 0
@@ -195,7 +189,13 @@ fn play(way: usize, stage: u32, seed: u64, hud: mut []f32) Outcome {
         }
         g->frame(FRAME, x, y, 0.0, 0.0, buttons)
     }
-    return Outcome{ percent: f64(hud[21]), used: used, chain: chain, health: health }
+    return Outcome{
+        target: f64(hud.score.target),
+        percent: f64(hud.score.percent),
+        used: used,
+        chain: chain,
+        health: health,
+    }
 }
 
 fn (h: mut Hands)->move(g: mut swarm::Game, t: f64, x: mut f32, y: mut f32) u32 {
@@ -225,7 +225,6 @@ fn (h: mut Hands)->move(g: mut swarm::Game, t: f64, x: mut f32, y: mut f32) u32 
 
 // Times whole bot stages, one step a frame.
 fn bench(io: std::Io) !std::IoError {
-    var hud = List<f32>.filled(HUD, 0.0)
     var out = List<f32>.filled(ROOM, 0.0)
     try stdout::print("stage,steps,mean_ms,p99_ms,worst_ms,instances_ms,most_instances\n", io)
     for stage in 1..=u32(8) {
@@ -236,11 +235,11 @@ fn bench(io: std::Io) !std::IoError {
             var g: swarm::Game = swarm::Game.new(seed)
             g->start_stage(stage)
             for _ in 0..<8000 {
-                read_hud(g, mut hud)
-                if hud[0] == 2.0 || hud[0] >= 4.0 {
+                let hud: swarm::Metrics = g.metrics()
+                if hud.phase.result() {
                     break
                 }
-                let before: f32 = hud[11]
+                let before: f32 = hud.elapsed
                 let a: std::Instant = time::monotonic(io)
                 g->frame(FRAME, 0.0, 0.0, 0.0, 0.0, 8)
                 let b: std::Instant = time::monotonic(io)
@@ -248,9 +247,8 @@ fn bench(io: std::Io) !std::IoError {
                 let c: std::Instant = time::monotonic(io)
                 draw += f64((c - b) / 1ns) / 1e6
                 most = math::max(most, n / 10)
-                read_hud(g, mut hud)
                 // Slow motion skips steps; count only the frames that made one.
-                if hud[11] > before {
+                if g.metrics().elapsed > before {
                     times->push(f64((b - a) / 1ns) / 1e6)
                 }
             }

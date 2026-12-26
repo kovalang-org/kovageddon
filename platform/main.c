@@ -20,6 +20,9 @@
 #include <sys/stat.h>
 #endif
 
+World world;
+static Presentation *presentation;
+
 #define MAX_INST 40000
 #define MAX_EV 8192
 #define HOLD 0.075f             // the breath between letting go and the burst
@@ -380,7 +383,7 @@ static void update(float dt, float px, float py) {
     if (A.hud[SWARM_HUD_PHASE] == SWARM_PHASE_HERD) intro_show();
     if (A.intro > 0 && A.foes > 0 && A.foes < (int)A.hud[SWARM_HUD_ENEMIES] && A.time >= A.tick) { float k = (float)A.foes/A.hud[SWARM_HUD_ENEMIES]; audio_play(SND_TICK, .30f + .25f*k, 1 + .8f*k, .5f*k - .25f, 0); A.tick = A.time + .042f; }
     if (A.bench) { A.inst_n = A.bench; bench_fill(A.inst, A.bench, A.time); }
-    world_step((int)h[SWARM_HUD_PALETTE], dt);
+    swarm_world(presentation, (int)h[SWARM_HUD_PALETTE], dt, (float *)&world, sizeof world/sizeof(float));
     float arena = h[SWARM_HUD_ARENA_R] > 1 ? h[SWARM_HUD_ARENA_R] : 80;
     if (n) { fx_events(ev, n, A.inst, A.inst_n, arena); hear(ev, n, h[SWARM_HUD_CAM_X]); }
     fx_step(gdt, dt);
@@ -641,6 +644,7 @@ int game_run(void) {
     if (EM_ASM_INT({ return matchMedia('(prefers-reduced-motion: reduce)').matches; })) A.off = OFF_SHAKE;   // until the player says otherwise
 #endif
     save(); sound_set();   // nothing to add yet: this loads
+    presentation = swarm_presentation();
     A.game = swarm_new(A.seed); if (!A.game) return 1;
     if (A.stage) swarm_start_stage(A.game, (uint32_t)A.stage); else if (A.zen) zen_begin(A.seeded || A.offline || A.at_n ? A.seed : any_seed(), A.zen);
     swarm_hud(A.game, A.hud, SWARM_HUD_FLOATS);
@@ -648,7 +652,7 @@ int game_run(void) {
     web_setup(A.web); emscripten_set_main_loop(web_frame, 0, 1);
 #else
     if (A.bench) run_bench(); else if (A.offline) run_offline(); else loop();
-    swarm_free(A.game); CloseWindow();
+    swarm_close(presentation); swarm_free(A.game); CloseWindow();
 #endif
     return 0;
 }

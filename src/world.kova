@@ -1,0 +1,98 @@
+import std::math
+
+// Floor, sheen, grid, rim, face, edge, two window colours, dust, sky and accent.
+// The other worlds borrow the brightest channel of each blue material.
+const BLUE: [11][3]f32 = [
+    [0.0009, 0.0017, 0.0052],
+    [0.05, 0.1, 0.2],
+    [0.0045, 0.014, 0.034],
+    [0.1, 0.62, 1.0],
+    [0.006, 0.0105, 0.026],
+    [0.02, 0.055, 0.125],
+    [0.02, 0.1, 0.2],
+    [0.16, 0.03, 0.14],
+    [0.35, 0.6, 1.0],
+    [0.0008, 0.0013, 0.0036],
+    [0.35, 0.92, 1.0],
+]
+
+// Dark surfaces, rim, alternating windows and lettering.
+const HUES: [5][4][3]f32 = [
+    [[0.62, 0.14, 1.0], [0.8, 0.22, 1.0], [1.0, 0.3, 0.55], [0.84, 0.62, 1.0]],
+    [[0.04, 0.72, 1.0], [0.06, 0.85, 1.0], [0.1, 1.0, 0.55], [0.45, 0.95, 1.0]],
+    [[1.0, 0.36, 0.1], [1.0, 0.5, 0.1], [1.0, 0.12, 0.2], [1.0, 0.76, 0.4]],
+    [[0.26, 0.2, 1.0], [0.38, 0.3, 1.0], [0.85, 0.15, 1.0], [0.72, 0.72, 1.0]],
+    [[0.05, 1.0, 0.52], [0.12, 1.0, 0.58], [0.1, 0.55, 1.0], [0.5, 1.0, 0.78]],
+]
+
+fn material(palette: i32, surface: usize) [3]f32 {
+    let blue: [3]f32 = BLUE[surface]
+    if palette <= 0 || palette >= i32(PALETTES) {
+        return blue
+    }
+    let group: usize
+    match surface {
+        3, 8 => group = 1
+        7 => group = 2
+        10 => group = 3
+        _ => group = 0
+    }
+    let hue: [3]f32 = HUES[usize(palette - 1)][group]
+    let peak: f32 = math::max(blue[0], math::max(blue[1], blue[2]))
+    return [peak * hue[0], peak * hue[1], peak * hue[2]]
+}
+
+struct World {
+    palette: i32 = -1,
+    progress: f32 = 1.0,
+    start: [11][3]f32 = BLUE,
+    colours: [11][3]f32 = BLUE,
+}
+
+// A half-second fade starts from the colours on screen, even mid-transition.
+fn (w: mut World)->step(palette: i32, dt: f32) {
+    if palette != w.palette {
+        if w.palette >= 0 {
+            w.progress = 0.0
+        }
+        w.start = w.colours
+        w.palette = palette
+    }
+    w.progress = math::min(1.0, w.progress + dt * 2.0)
+    if dt <= 0.0 {
+        w.progress = 1.0
+    }
+    let t: f32 = w.progress
+    let k: f32 = t * t * (3.0 - 2.0 * t)
+    for i in 0..<BLUE.len() {
+        let target: [3]f32 = material(palette, i)
+        w.colours[i] = target
+        if t < 1.0 {
+            for j in 0..<target.len() {
+                let a: f32 = w.start[i][j]
+                w.colours[i][j] = a + (target[j] - a) * k
+            }
+        }
+    }
+}
+
+struct Presentation {
+    world: World = World{ .. },
+}
+
+export c fn swarm_presentation() Presentation {
+    return Presentation{ .. }
+}
+
+export c fn swarm_close(p: own Presentation) {}
+
+export c fn swarm_world(p: mut Presentation, palette: i32, dt: f32, out: mut []f32) {
+    p.world->step(palette, dt)
+    var at: usize = 0
+    for colour in p.world.colours {
+        for channel in colour {
+            out[at] = channel
+            at += 1
+        }
+    }
+}

@@ -11,10 +11,8 @@ struct FxOut {
     shock: [16]f32,
     hits: i32 = 0,
     shocks: i32 = 0,
-    kills: i32 = 0,
     punch: f32 = 0.0,
     hurt: f32 = 0.0,
-    drain: f32 = 0.0,
     burst: f32 = 0.0,
 }
 
@@ -472,7 +470,6 @@ fn (b: mut Blasts)->events(events: []f32, rows: []f32, arena: f32, detail: f32) 
             kills += 1
         }
     }
-    b.output.kills = kills
     if kills > 0 {
         b->sample(rows, arena)
     }

@@ -1,0 +1,243 @@
+import c
+import std::math
+import std::ptr
+
+const BREATH: f32 = 0.075
+
+#c(never_blocks)
+fn now_ms() f64 {
+    return c::GetTime() * 1000.0
+}
+
+fn (a: App).arena() f32 {
+    return choose(a.hud[HUD_ARENA_R] > 1.0, a.hud[HUD_ARENA_R], 80.0)
+}
+
+fn (a: mut App)->instances() {
+    let n: u64 = swarm_instances(a.game, ptr::of(mut a.inst[0]), u64(MAX_INST * 10))
+    a.inst_n = usize(n) / 10
+}
+
+#c(never_blocks)
+fn (a: App).hear(events: []f32) {
+    var kills: i32 = 0
+    var kx: f32 = 0.0
+    for i in 0..<(events.len() / 4) {
+        let s: f32 = events[i * 4 + 3]
+        let pan: f32 = math::clamp((events[i * 4 + 1] - a.hud[HUD_CAM_X]) / 45.0, -0.8, 0.8)
+        match i32(events[i * 4]) {
+            1 => {
+                kills += 1
+                kx += pan
+            }
+            2 => c::audio_play(c::SND_BOOM, 0.95, 1.12 - 0.2 * s, 0, 0)
+            3 => c::audio_play(c::SND_HURT, 0.6, 1, pan, 0)
+            4 => c::audio_play(c::SND_DASH, 0.5, 1, pan, 0)
+            5 => c::audio_play(c::SND_PICKUP, 0.5, 1, pan, 0)
+            6 => {
+                c::audio_play(c::SND_MILESTONE, 0.35, c::powf(2, c::floorf(s * 12.0) / 12.0), 0, 0)
+                c::audio_play(c::SND_BOOM, 0.30 + 0.25 * s, 1.5, pan, 0)
+            }
+            10 => {
+                if u32(a.hud[HUD_PHASE]) == PHASE_FAILED {
+                    c::audio_play(c::SND_FAIL, 0.7, 1, 0, 0.1)
+                } else {
+                    c::audio_play(c::SND_CLEAR, 0.7, 1, 0, 0.1)
+                }
+            }
+            9 => {
+                if a.intro <= 0.0 {
+                    c::audio_play(c::SND_START, 0.5, 1, 0, 0)
+                }
+            }
+            _ => {}
+        }
+    }
+    if kills > 0 {
+        c::audio_kills(kills, a.hud[HUD_PERCENT], kx / f32(kills))
+    }
+}
+
+// On a start, take exactly one step. A long frame shouldn't eat into the
+// stage, and the intro needs enemies that have begun to grow.
+#c(never_blocks)
+fn (a: mut App)->advance(dt: f32, input: Controls) usize {
+    let starts: bool = (input.btn & BTN_START) != 0 || a.phase < 0 || a.fresh
+    a.fresh = false
+    let t: f64 = now_ms()
+    swarm_frame(
+        mut a.game,
+        choose(starts, STEP, dt),
+        input.mx,
+        input.my,
+        input.ax,
+        input.ay,
+        input.btn,
+    )
+    a.game_ms += (now_ms() - t - a.game_ms) * 0.05
+    a->instances()
+    a->metrics()
+    a->zen_count()
+    for i in 0..<a.inst_n {
+        if a.inst[i * 10 + 5] == 0.0 {
+            a.ship_x = a.inst[i * 10]
+            a.ship_y = a.inst[i * 10 + 1]
+            break
+        }
+    }
+    let n: usize = usize(swarm_events(mut a.game, ptr::of(mut a.events[0]), u64(MAX_EVENTS * 4)))
+    if u32(a.hud[HUD_PHASE]) != PHASE_HERD {
+        a.growing->keep_first(0)
+        for i in 0..<(n / 4) {
+            if a.events[i * 4] == EV_DETONATE {
+                // Don't fetch another batch until the breath before the blast ends.
+                a.held = n
+                a.breath = BREATH
+                a.drain = 1.0
+                c::audio_hush(BREATH + 0.01)
+                return 0
+            }
+        }
+    }
+    if !a.opts.no_intro && a.opts.bench == 0 {
+        for i in 0..<(n / 4) {
+            if a.events[i * 4] == EV_WAVE {
+                a->intro_begin()
+                break
+            }
+        }
+    }
+    return n
+}
+
+fn (a: mut App)->change_phase(phase: u32) {
+    a.phase_t = 0.0
+    a.phase = i32(phase)
+    a.new_best = false
+    if phase == PHASE_HERD {
+        a.show.renderer.ribbon.n = 0
+    }
+    if a.zen() {
+        if phase == PHASE_CLEARED {
+            a.new_best = f64(a.hud[HUD_CHAIN]) > a.zen_before
+            a->save()
+        }
+    } else if (phase == PHASE_CLEARED || phase == PHASE_FINISHED) && !a.opts.auto_play {
+        let stage: i32 = i32(a.hud[HUD_WAVE])
+        let percent: f32 = a.hud[HUD_PERCENT]
+        if stage > a.best_stage || (stage == a.best_stage && percent > a.best_pct) {
+            a.new_best = true
+            a.best_stage = stage
+            a.best_pct = percent
+        }
+        if a.hud[HUD_AVERAGE] > a.best_average {
+            a.new_best = true
+            a.best_average = a.hud[HUD_AVERAGE]
+        }
+        a->save()
+    }
+}
+
+#c(thread_bound)
+fn (a: mut App)->update(dt: f32, px: f32, py: f32) {
+    if a.opts.offline() && a.opts.auto_play && !a.zen() {
+        let p: u32 = u32(a.hud[HUD_PHASE])
+        if (
+            (p == PHASE_TITLE && !a.opts.title)
+            || ((p == PHASE_CLEARED || p == PHASE_FAILED) && a.phase_t > 3.0)
+        ) {
+            a.start_t = 0.05
+        }
+    }
+    let input: Controls = a->controls(px, py, dt)
+    if input.any && !a.opts.offline() && !a.audio_ok {
+        a.audio_ok = true
+        c::audio_open()
+    }
+    a.start_t = math::max(0.0, a.start_t - dt)
+    if a.paused {
+        return
+    }
+    a.time += dt
+    let slow: f32 = a.hud[HUD_TIME_SCALE]
+    var gdt: f32 = 0.0
+    var n: usize = 0
+    if a.intro > 0.0 {
+        a.intro -= dt
+        if a.intro <= 0.0 || (input.press && a.times.all - a.intro > 0.2) {
+            a->intro_end()
+        }
+    }
+    a.wide = choose(a.intro > 0.0, 1.0, a.wide * c::expf(-dt * 11.0))
+    if a.intro > 0.0 {
+        gdt = dt
+        a->instances()
+    } else if a.breath > 0.0 {
+        a.breath -= dt
+        a.drain = 1.0
+        if a.breath <= 0.0 {
+            n = a.held
+            a.held = 0
+        }
+    } else {
+        gdt = dt * math::clamp(slow, 0.05, 1.0)
+        n = a->advance(dt, input)
+    }
+    let phase: u32 = u32(a.hud[HUD_PHASE])
+    if phase == PHASE_HERD {
+        a->intro_show()
+    }
+    if a.opts.bench > 0 {
+        a->bench_fill()
+    }
+    a.show.world->step(i32(a.hud[HUD_PALETTE]), dt)
+    let arena: f32 = a.arena()
+    if n > 0 {
+        a.hear(a.events[..<n])
+    }
+    if a.breath <= 0.0 {
+        a.drain *= c::expf(-dt * 7.0)
+    }
+    a.draw_n = usize(
+        a.show->effects(
+            a.events[..<n],
+            a.inst[..<(a.inst_n * 10)],
+            arena,
+            u32(a.hud[HUD_STYLE]),
+            a.detail,
+            gdt,
+            dt,
+            mut a.draw,
+        )
+    )
+    a.phase_t += dt
+    if i32(phase) != a.phase {
+        a->change_phase(phase)
+    }
+    // No more than three rises a second.
+    let want: f32 = a.hud[HUD_FLASH] * 0.8 + a.show.blasts.output.burst * 0.35
+    a.flash_gap = math::max(0.0, a.flash_gap - dt)
+    if want > a.flash + 0.05 && a.flash_gap <= 0.0 {
+        a.flash = want
+        a.flash_gap = 0.34
+    } else {
+        a.flash *= c::expf(-dt * 7.0)
+    }
+    let tension: f32 = clamp01(
+        math::max(a.hud[HUD_DANGER] * 0.8, 1.0 - a.hud[HUD_TIME_LEFT] / 40.0),
+    )
+    var scene: i32 = 3
+    if phase == PHASE_TITLE {
+        scene = 0
+    } else if a.intro > 0.0 || phase == PHASE_CHAIN {
+        scene = 2
+    } else if phase == PHASE_HERD {
+        scene = 1
+    }
+    c::audio_state(
+        scene,
+        choose(phase == PHASE_HERD, tension, 0.0),
+        a.hud[HUD_CHARGE],
+        clamp01(1.0 - slow),
+    )
+}

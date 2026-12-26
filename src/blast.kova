@@ -723,9 +723,7 @@ fn (b: Blasts).append_particles(out: mut []f32, start: usize) usize {
     return n
 }
 
-#c(never_blocks)
-export c fn swarm_effects(
-    p: mut Presentation,
+fn (p: mut Presentation)->effects(
     events: []f32,
     rows: []f32,
     arena: f32,
@@ -736,13 +734,11 @@ export c fn swarm_effects(
     out: mut []f32,
 ) i32 {
     let b: mut Blasts = mut p.blasts
-    b.output = c::effects_now()
     b.style = BLASTS[usize(style)]
     if events.len() > 0 {
         b->events(events, rows, arena, detail)
     }
     b->step(dt, real)
-    c::effects_show(b.output)
     let n: usize = b->track(rows, dt, mut out)
     return i32(b.append_particles(mut out, n))
 }

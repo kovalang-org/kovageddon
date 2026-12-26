@@ -1,0 +1,152 @@
+import c
+import std::math
+import std::ptr
+
+#c(thread_bound)
+pub fn play() {
+    c::page_start()
+}
+
+#c(thread_bound)
+export c fn page_new() App {
+    let text: String = ptr::read_string(c::web_args()) ?? ""
+    var args = List<String>.new()
+    for word in text.words() {
+        args->push(word.clone())
+    }
+    let opts: Options = Options.parse(args) ?? Options{ .. }
+    opts.open_window()
+    var a: App = App.new(own opts)
+    if c::web_reduced() != 0 {
+        a.off = c::OFF_SHAKE
+    }
+    a->save()
+    a.sound_set()
+    return a
+}
+
+export c fn page_keep(a: mut App) {
+    a->keep()
+}
+
+export c fn page_away(a: mut App, away: i32) {
+    a.away = away != 0
+    a.hidden = a.away
+    a.sound_set()
+    a->pause_away()
+}
+
+#c(thread_bound)
+export c fn page_frame(a: mut App) {
+    let t: f64 = now_ms()
+    if a.last == 0.0 {
+        a.last = t
+        c::web_setup(ptr::of(mut a.web[0]))
+        c::web_ready()
+    }
+    let ms: f64 = t - a.last
+    a.last = t
+    var w: i32 = 0
+    var h: i32 = 0
+    if a.opts.sized {
+        w = a.opts.w
+        h = a.opts.h
+    }
+    let fw: i32 = w
+    let fh: i32 = h
+    c::web_size(mut w, mut h, fw, fh)
+    if a.frozen {
+        return
+    }
+    let stepped: bool = a.opts.at.len() > 0
+    let dt: f32 = choose(stepped || a.opts.bench > 0, STEP, math::min(f32(ms) / 1000.0, 0.1))
+    for _ in 0..<4 {
+        a->update(dt, 1.0, 1.0)
+        a->draw_frame(w, h, dt, false)
+        if !stepped {
+            break
+        }
+        if a.time >= a.opts.at[0] - 0.001 {
+            a.frozen = true
+            break
+        }
+    }
+    if a.opts.bench > 0 {
+        var px: [4]u8 = [0, 0, 0, 0]
+        c::glReadPixels(0, 0, 1, 1, c::GL_RGBA, c::GL_UNSIGNED_BYTE, mut px)
+    }
+    a.cpu_ms += (now_ms() - t - a.cpu_ms) * 0.05
+    a.frame_ms += (ms - a.frame_ms) * 0.05
+    a.frames += 1
+    let b: c::HudBox = pause_button(w, h, a.web[21], a.web[22])
+    let corner: bool = swarm_corner_shown(a.phase, a.zen(), a.intro > 0.0, a.paused)
+    a.web[17] = b.x + b.w * 0.5
+    a.web[18] = b.y + b.h * 0.5
+    a.web[19] = choose(corner, b.w * 0.66, 0.0)
+    if a.phase != a.shown {
+        a.shown = a.phase
+        c::web_phase(
+            a.phase,
+            i32(a.hud[9]),
+            f64(a.hud[21]),
+            flag(a.zen()),
+            f64(a.hud[29]),
+            a.zen_total,
+            a.zen_best,
+        )
+    }
+    if a.frames % 5 == 0 || a.frozen {
+        a.stats()
+    }
+    if !stepped {
+        a->adapt(ms)
+        c::PollInputEvents()
+    }
+}
+
+#c(never_blocks)
+fn (a: App).stats() {
+    let more: [14]f64 = [
+        f64(flag(a.zen())),
+        f64(a.hud[25]),
+        a.zen_total,
+        a.zen_best,
+        f64(a.hud[27]),
+        f64(a.hud[28]),
+        f64(a.hud[29]),
+        f64(a.hud[30]),
+        f64(a.choice),
+        f64(a.hud[31]),
+        f64(a.hud[7]),
+        f64(flag(a.paused)),
+        f64(a.pick),
+        f64(a.off),
+    ]
+    let hash: ?ptr::CString = ptr::CString.from("${swarm_hash(a.game):016x}")
+    let desc: ?ptr::CString = ptr::CString.from(a.description.clone())
+    if hash != null && desc != null {
+        c::web_stats(
+            1000.0 / math::max(a.frame_ms, 0.01),
+            a.frame_ms,
+            a.cpu_ms,
+            a.game_ms,
+            i32(a.draw_n),
+            hash,
+            desc,
+            f64(a.time),
+            a.phase,
+            i32(a.hud[9]),
+            f64(a.hud[21]),
+            flag(a.frozen),
+            a.quality,
+            f64(a.ship_x),
+            f64(a.ship_y),
+            f64(a.intro),
+            f64(a.hud[23]),
+            f64(a.hud[6]),
+            f64(a.hud[12]),
+            a.device,
+            more,
+        )
+    }
+}

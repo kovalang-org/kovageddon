@@ -1,0 +1,138 @@
+import c
+import std::math
+
+// A synthetic pack for comparing rendering costs, 88% solid.
+#c(never_blocks)
+fn (a: mut App)->bench_fill() {
+    let n: usize = a.opts.bench
+    a.inst_n = n
+    for i in 0..<n {
+        let u: f32 = math::sqrt(f32(i) / f32(n))
+        let r: f32 = u * math::min(74.0, 6.0 + 0.62 * math::sqrt(f32(n)))
+        let angle: f32 = f32(i) * 2.399963 + a.time * (0.25 + 0.2 * (1.0 - u))
+        let m: usize = i % 100
+        var v: [10]f32 = [
+            r * c::cosf(angle),
+            r * c::sinf(angle),
+            0.0,
+            angle + 1.9,
+            0.6,
+            1.0,
+            1.0,
+            0.12,
+            0.6,
+            0.5,
+        ]
+        if m >= 88 {
+            v[2] = 1.0
+            v[4..] = [0.2, 4.0, 1.0, 0.6, 0.2, 1.0]
+        } else if m >= 86 {
+            v[4] = 1.3
+            v[5] = 3.0
+        } else if m >= 76 {
+            v[5..<9] = [2.0, 0.7, 0.25, 1.0]
+        }
+        a.inst[(i * 10)..<((i + 1) * 10)] = v
+    }
+    a.inst[..<10] = [0.0, 0.0, 0.0, a.time, 0.85, 0.0, 0.45, 0.95, 1.0, 0.5]
+}
+
+#c(thread_bound)
+fn (a: mut App)->bench() {
+    var sim: [300]f64 = [300]f64.filled(0.0)
+    var submission: [300]f64 = [300]f64.filled(0.0)
+    var gpu: [300]f64 = [300]f64.filled(0.0)
+    var q: u32 = 0
+    c::glGenQueries(1, mut q)
+    let w: i32 = a.opts.w
+    let h: i32 = a.opts.h
+    for i in 0..<360 {
+        let t0: f64 = now_ms()
+        a->update(STEP, 1.0, 1.0)
+        let t1: f64 = now_ms()
+        c::glBeginQuery(c::GL_TIME_ELAPSED, q)
+        a->draw_frame(w, h, STEP, true)
+        c::glEndQuery(c::GL_TIME_ELAPSED)
+        let t2: f64 = now_ms()
+        let ns: u64 = c::query_result(q)
+        if i >= 60 {
+            sim[i - 60] = t1 - t0
+            submission[i - 60] = t2 - t1
+            gpu[i - 60] = f64(ns) / 1e6
+        }
+    }
+    sim->sort()
+    submission->sort()
+    gpu->sort()
+    say(
+        "bench ${a.opts.bench} instances (${a.draw_n} drawn), quality ${a.quality}: update ${sim[150]:.2} ms, draw calls ${submission[150]:.2} ms (p95 ${submission[285]:.2}), GPU ${gpu[150]:.2} ms (p95 ${gpu[285]:.2}) on ${a.description}",
+    )
+}
+
+struct Profile {
+    rows: List<[12]f64> = List<[12]f64>.new(),
+    chain: bool = false,
+}
+
+#c(thread_bound)
+fn (p: mut Profile)->sample(a: App, submission: f64) {
+    if p.rows.len() >= 7200 {
+        return
+    }
+    if u32(a.hud[HUD_PHASE]) == PHASE_CHAIN {
+        if !p.chain {
+            p.rows->keep_first(0)
+        }
+        p.chain = true
+    } else if p.chain {
+        return
+    }
+    var row: [12]f64 = [12]f64.filled(0.0)
+    var prev: u64 = c::query_result(a.show.renderer.marks[0])
+    for i in 0..<10 {
+        let t: u64 = c::query_result(a.show.renderer.marks[i + 1])
+        row[i] = f64(t - prev) / 1e6
+        row[10] += row[i]
+        prev = t
+    }
+    row[11] = submission
+    p.rows->push(row)
+}
+
+fn (p: mut Profile)->report() {
+    let names: [10]String = [
+        "maps",
+        "swarm",
+        "floor",
+        "mirror",
+        "rings+tails",
+        "embers",
+        "resolve",
+        "fire+dust",
+        "bloom",
+        "final",
+    ]
+    let n: usize = p.rows.len()
+    if n == 0 {
+        return
+    }
+    p.rows->sort_by(fn(x: [12]f64, y: [12]f64) bool {
+        return x[10] < y[10]
+    })
+    let cut: f64 = p.rows[n * 95 / 100][10]
+    var top: [12]f64 = [12]f64.filled(0.0)
+    var count: f64 = 0.0
+    for row in p.rows {
+        if row[10] >= cut {
+            count += 1.0
+            for k in 0..<12 {
+                top[k] += row[k]
+            }
+        }
+    }
+    var text = "GPU: median ${p.rows[n/2][10]:.2} ms, 95% ${cut:.2}, most ${p.rows[n-1][10]:.2}. The slowest 5%:"
+    for k in 0..<10 {
+        text->append("  ${names[k]} ${top[k]/count:.2}")
+    }
+    say("${text}  | CPU ${top[11]/count:.2}")
+}

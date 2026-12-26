@@ -1,0 +1,111 @@
+import c
+import std::math
+
+const MAX_INST: usize = 40000
+const PAGE: bool = i32(c::PAGE) != 0
+
+struct Options {
+    seed: u64 = 142,
+    seeded: bool = false,
+    stage: u32 = 0,
+    zen: u32 = 0,
+    auto_play: bool = false,
+    title: bool = false,
+    no_intro: bool = false,
+    w: i32 = 1280,
+    h: i32 = 720,
+    sized: bool = false,
+    quality: i32 = 0,
+    fixed: bool = false,
+    fps: bool = false,
+    device: i32 = 0,
+    card: bool = false,
+    shot: String = "",
+    frames: String = "",
+    wav: String = "",
+    result: String = "",
+    perf: bool = false,
+    bench: usize = 0,
+    at: List<f32> = List<f32>.new(),
+    look: [4]f32 = [0.0, 0.0, 0.0, 0.0],
+}
+
+fn (o: Options).offline() bool {
+    if PAGE {
+        return o.at.len() > 0
+    }
+    return o.perf || o.bench > 0 || o.shot != "" || o.frames != "" || o.wav != "" || o.result != ""
+}
+
+fn Options.parse(args: []String) ?Options {
+    var o = Options{ .. }
+    var i: usize = 0
+    for i < args.len() {
+        let arg: String = args[i]
+        i += 1
+        match arg {
+            "--auto" => o.auto_play = true
+            "--title" => o.title = true
+            "--no-intro" => o.no_intro = true
+            "--card" => o.card = true
+            "--perf" => o.perf = true
+            "--fps" => o.fps = true
+            "--touch" => o.device = c::DEVICE_TOUCH
+            "--pad" => o.device = c::DEVICE_PAD
+            _ => {
+                if i == args.len() {
+                    return null
+                }
+                let value: String = args[i]
+                i += 1
+                match arg {
+                    "--shot" => o.shot = value.clone()
+                    "--frames" => o.frames = value.clone()
+                    "--wav" => o.wav = value.clone()
+                    "--result" => o.result = value.clone()
+                    "--seed" => {
+                        o.seed = u64.parse(value) ?? 142
+                        o.seeded = true
+                    }
+                    "--stage" => o.stage = u32.parse(value) ?? 0
+                    "--zen" => o.zen = math::max(1, u32.parse(value) ?? 1)
+                    "--bench" => o.bench = math::min(MAX_INST, usize.parse(value) ?? 0)
+                    "--quality" => {
+                        o.quality = math::clamp(i32.parse(value) ?? 0, 0, 5)
+                        o.fixed = true
+                    }
+                    "--size" => {
+                        var first: bool = true
+                        for part in value.split("x") {
+                            let size: i32 = i32.parse(part) ?? 0
+                            if size < 16 || size > 16384 {
+                                return null
+                            }
+                            if first {
+                                o.w = size
+                                first = false
+                            } else {
+                                o.h = size
+                                o.sized = true
+                            }
+                        }
+                    }
+                    "--at", "--look" => {
+                        var j: usize = 0
+                        for part in value.split(",") {
+                            let x: f32 = f32.parse(part) ?? 0.0
+                            if arg == "--at" {
+                                o.at->push(x)
+                            } else if j < 4 {
+                                o.look[j] = x
+                            }
+                            j += 1
+                        }
+                    }
+                    _ => return null
+                }
+            }
+        }
+    }
+    return o
+}

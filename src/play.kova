@@ -1,8 +1,72 @@
 import c
+import std::math
 
 #c(thread_bound)
-pub fn play() {
-    if c::game_run() != 0 {
-        panic("could not start Kovageddon")
+fn (o: Options).open_window() {
+    c::SetTraceLogLevel(c::LOG_WARNING)
+    var w: i32 = o.w
+    var h: i32 = o.h
+    if !PAGE {
+        if o.offline() {
+            c::SetConfigFlags(c::FLAG_WINDOW_HIDDEN)
+            w = 64
+            h = 64
+        } else {
+            c::SetConfigFlags(
+                c::FLAG_WINDOW_RESIZABLE | c::FLAG_VSYNC_HINT | c::FLAG_WINDOW_HIGHDPI,
+            )
+        }
+    }
+    c::InitWindow(w, h, "Kovageddon")
+    c::SetExitKey(c::KEY_NULL)
+    if !c::IsWindowReady() {
+        panic("no usable OpenGL 3.3 / WebGL2 context")
+    }
+    c::audio_init()
+}
+
+#c(thread_bound)
+pub fn desktop(args: []String) {
+    let opts: ?Options = Options.parse(args)
+    if opts == null {
+        say(
+            "Kovageddon [--seed N] [--size WxH] [--quality 0..5] [--stage N | --zen ROUND] [--auto] [--title] [--touch|--pad] [--no-intro] [--card] [--look ZOOM,X,Y,PITCH] [--fps] [--perf]\n  [--shot FILE --at S[,S...]] [--frames DIR --at SECONDS] [--wav FILE] [--bench N]\n  [--result FILE [--at SECONDS]]   the share picture of the first result after SECONDS",
+        )
+        return
+    }
+    opts.open_window()
+    var a: App = App.new(own opts)
+    a->save()
+    a.sound_set()
+    if a.opts.bench > 0 {
+        a->bench()
+    } else if a.opts.offline() {
+        a->record()
+    } else {
+        a->loop()
+    }
+    c::CloseWindow()
+}
+
+#c(thread_bound)
+fn (a: mut App)->loop() {
+    var last: f64 = now_ms()
+    for !c::WindowShouldClose() {
+        let t: f64 = now_ms()
+        let ms: f64 = t - last
+        last = t
+        let w: i32 = c::GetRenderWidth()
+        let h: i32 = c::GetRenderHeight()
+        if c::IsKeyPressed(c::KEY_F11) {
+            c::ToggleBorderlessWindowed()
+        }
+        let dt: f32 = math::min(f32(ms) / 1000.0, 0.1)
+        a->update(dt, f32(w) / f32(c::GetScreenWidth()), f32(h) / f32(c::GetScreenHeight()))
+        if w > 0 && h > 0 {
+            a->draw_frame(w, h, dt, false)
+        }
+        c::SwapScreenBuffer()
+        c::PollInputEvents()
+        a->adapt(ms)
     }
 }

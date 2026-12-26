@@ -1,0 +1,144 @@
+// The desktop recorder advances one simulation tick per picture, independent of the GPU.
+import c
+import std
+import std::math
+import std::ptr
+
+#c(thread_bound)
+fn say(text: String) {
+    let line: ?ptr::CString = ptr::CString.from(text.clone())
+    if line != null {
+        c::puts(line)
+    }
+}
+
+#c(thread_bound)
+fn png(name: String, pixels: []u8, w: i32, h: i32) {
+    let file: ?ptr::CString = ptr::CString.from(name.clone())
+    if file == null {
+        return
+    }
+    var image = c::Image.zero()
+    image.data = ptr::of(pixels[0])
+    image.width = w
+    image.height = h
+    image.mipmaps = 1
+    image.format = c::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+    if !c::ExportImage(image, file) {
+        say("Could not write ${name}")
+    }
+}
+
+fn (a: mut App)->result_picture(pixels: []u8) {
+    if a.opts.result == "" || (a.opts.at.len() > 0 && a.time < a.opts.at[0]) {
+        return
+    }
+    png(a.opts.result, pixels, c::PICTURE_W, c::PICTURE_H)
+    say(
+        "${a.opts.result}  t=${a.time:.2} phase ${a.phase} stage ${a.hud[9]:.0} percent ${a.hud[21]:.1} chain ${a.hud[3]:.0} palette ${a.hud[27]:.0} kept ${a.show.picture.keeps} times",
+    )
+    a.opts.result = ""
+}
+
+fn (a: App).shot(at: f32) {
+    var path: String = a.opts.shot.clone()
+    let dot: ?std::Cut = a.opts.shot.cut_last(".")
+    if a.opts.at.len() > 1 && dot != null {
+        path = "${dot.before}-${at:05.2}.${dot.after}"
+    }
+    png(path, a.show.renderer.screen.pixels(0), a.opts.w, a.opts.h)
+    say(
+        "${path}  t=${at:.2} phase ${a.phase} stage ${a.hud[9]:.0} enemies ${a.hud[10]:.0} percent ${a.hud[21]:.1} palette ${a.hud[27]:.0} style ${a.hud[28]:.0} drawn ${a.draw_n} hash ${swarm_hash(a.game):016x}",
+    )
+}
+
+#c(thread_bound)
+fn (a: mut App)->record() {
+    let w: i32 = a.opts.w
+    let h: i32 = a.opts.h
+    if a.opts.result != "" {
+        for i in 0..<108000 {
+            a->update(STEP, 1.0, 1.0)
+            if a.phase > 1 || i % 60 == 0 {
+                a->draw_frame(w, h, STEP, true)
+            }
+            if a.opts.result == "" {
+                break
+            }
+        }
+        return
+    }
+    var end: f32 = 10.0
+    if a.opts.at.len() > 0 {
+        end = a.opts.at[a.opts.at.len() - 1]
+    }
+    let frames: usize = usize(c::roundf(math::max(0.0, end) * 60.0))
+    if a.opts.frames != "" {
+        let dir: ?ptr::CString = ptr::CString.from(a.opts.frames.clone())
+        if dir != null {
+            c::MakeDirectory(dir)
+        }
+    }
+    let name: ?ptr::CString = ptr::CString.from(a.opts.wav.clone())
+    var wav: c::FILE_PTR = null
+    if a.opts.wav != "" && name != null {
+        wav = c::fopen(name, "wb")
+    }
+    if wav != null {
+        let size: u32 = u32(frames) * 735 * 4
+        let header: [11]u32 = [
+            0x46464952,
+            size + 36,
+            0x45564157,
+            0x20746d66,
+            16,
+            0x00020001,
+            44100,
+            176400,
+            0x00100004,
+            0x61746164,
+            size,
+        ]
+        c::fwrite(header, 4, 11, wav)
+    }
+    var peak: f32 = 0.0
+    var next: usize = 0
+    var profile = Profile{ .. }
+    for i in 1..<(frames + 1) {
+        let start: f64 = now_ms()
+        a->update(STEP, 1.0, 1.0)
+        a->draw_frame(w, h, STEP, true)
+        if a.opts.perf {
+            profile->sample(a, now_ms() - start)
+        }
+        if wav != null {
+            var stereo: [1470]f32 = [1470]f32.filled(0.0)
+            var pcm: [1470]i16 = [1470]i16.filled(0)
+            c::audio_render(mut stereo, 735)
+            for k in 0..<1470 {
+                peak = math::max(peak, math::abs(stereo[k]))
+                pcm[k] = i16(stereo[k] * 32767.0)
+            }
+            c::fwrite(pcm, 4, 735, wav)
+        }
+        if a.opts.frames != "" {
+            png("${a.opts.frames}/${i:05}.png", a.show.renderer.screen.pixels(0), w, h)
+        }
+        for (
+            a.opts.shot != ""
+            && next < a.opts.at.len()
+            && f32(i) >= c::roundf(a.opts.at[next] * 60.0)
+        ) {
+            a.shot(a.opts.at[next])
+            next += 1
+        }
+    }
+    if wav != null {
+        c::fclose(wav)
+        say("${a.opts.wav}: ${f64(frames)/60.0:.1} s, peak ${peak:.3}")
+    }
+    if a.opts.perf {
+        profile->report()
+    }
+    say("game ${a.game_ms:.2} ms a frame (recent average); ${a.description}")
+}

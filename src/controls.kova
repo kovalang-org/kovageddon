@@ -1,0 +1,456 @@
+import c
+import std::math
+
+struct Controls {
+    mx: f32 = 0.0,
+    my: f32 = 0.0,
+    ax: f32 = 0.0,
+    ay: f32 = 0.0,
+    btn: u32 = 0,
+    any: bool = false,
+    press: bool = false,
+    fire: bool = false,
+    dash: bool = false,
+    go: bool = false,
+    tap: bool = false,
+    stop: bool = false,
+}
+
+#c(never_blocks)
+fn (a: App).sound_set() {
+    c::audio_mute(a.muted || a.hidden)
+    c::audio_levels((a.off & c::OFF_MUSIC) == 0, (a.off & c::OFF_SOUND) == 0)
+}
+
+#c(never_blocks)
+fn (a: mut App)->pause(on: bool) {
+    if a.paused == on {
+        return
+    }
+    // Letting go of a charge fires it. Keep it held until a new press takes over.
+    if on {
+        a.pick = 0
+        a.corner_t = 0.0
+        a.kept = (a.sent & BTN_FIRE) != 0
+    } else {
+        a.fire_lock = true
+        a.dash_lock = true
+    }
+    if PAGE {
+        c::web_pause(flag(on))
+    }
+    a.paused = on
+    a.hidden = a.hidden && on
+    a.sound_set()
+    if on {
+        c::audio_state(0, 0, 0, 0)
+    }
+}
+
+fn flag(on: bool) i32 {
+    if on {
+        return 1
+    }
+    return 0
+}
+
+fn (a: mut App)->pause_away() {
+    if !a.away || a.opts.offline() || a.opts.at.len() > 0 || a.opts.bench > 0 || a.opts.auto_play {
+        return
+    }
+    let phase: u32 = u32(a.hud[HUD_PHASE])
+    if phase == PHASE_HERD || phase == PHASE_CHAIN {
+        a->pause(true)
+        a.away = false
+    }
+}
+
+#c(never_blocks)
+fn (a: mut App)->leave() {
+    a->keep()
+    a.choice = flag(a.zen())
+    swarm_title(mut a.game)
+    a->metrics()
+    a.breath = 0.0
+    a.intro = 0.0
+    a.wide = 0.0
+    a.start_t = 0.0
+    a.corner_t = 0.0
+    a.held = 0
+    a.kept = false
+    a->pause(false)
+    a.fire_lock = true
+    a.dash_lock = true
+    c::audio_play(c::SND_TICK, 0.5, 0.7, 0, 0)
+}
+
+fn hit_box(b: c::HudBox, x: f32, y: f32) bool {
+    return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h
+}
+
+fn (a: App).selection() i32 {
+    if a.paused {
+        return a.pick
+    }
+    return a.choice
+}
+
+#c(never_blocks)
+fn (a: mut App)->select_item(i: i32) {
+    if i != a.selection() {
+        c::audio_play(c::SND_TICK, 0.35, 1.2, 0, 0)
+    }
+    if a.paused {
+        a.pick = i
+    } else {
+        a.choice = i
+    }
+}
+
+// Curve between the eight key directions except when starting or reversing.
+#c(never_blocks)
+fn (a: mut App)->steer(x: f32, y: f32, dt: f32, choosing: bool) {
+    if x == 0.0 && y == 0.0 {
+        a.key_x = 0.0
+        a.key_y = 0.0
+        return
+    }
+    a.mouse = false
+    var to: f32 = c::atan2f(y, x)
+    if !choosing && (a.key_x != 0.0 || a.key_y != 0.0) {
+        let start: f32 = c::atan2f(a.key_y, a.key_x)
+        let turn: f32 = c::remainderf(to - start, TAU)
+        if math::abs(turn) < 2.6 {
+            to = start + math::clamp(turn, -5.5 * dt, 5.5 * dt)
+        }
+    }
+    a.key_x = c::cosf(to)
+    a.key_y = c::sinf(to)
+}
+
+#c(thread_bound)
+fn (a: mut App)->keys(input: mut Controls, dt: f32, title: bool) {
+    let choosing: bool = title || a.paused
+    let x: f32 = (
+        choose(c::IsKeyDown(c::KEY_D) || c::IsKeyDown(c::KEY_RIGHT), 1.0, 0.0)
+        - choose(c::IsKeyDown(c::KEY_A) || c::IsKeyDown(c::KEY_LEFT), 1.0, 0.0)
+    )
+    let y: f32 = (
+        choose(c::IsKeyDown(c::KEY_W) || c::IsKeyDown(c::KEY_UP), 1.0, 0.0)
+        - choose(c::IsKeyDown(c::KEY_S) || c::IsKeyDown(c::KEY_DOWN), 1.0, 0.0)
+    )
+    a->steer(x, y, dt, choosing)
+    input.mx = a.key_x
+    input.my = a.key_y
+    input.fire = c::IsKeyDown(c::KEY_SPACE)
+    input.dash = c::IsKeyDown(c::KEY_LEFT_SHIFT) || c::IsKeyDown(c::KEY_RIGHT_SHIFT)
+    input.go = (
+        c::IsKeyPressed(c::KEY_SPACE) || c::IsKeyPressed(c::KEY_ENTER) || c::IsKeyPressed(c::KEY_R)
+    )
+    for {
+        let key: i32 = c::GetKeyPressed()
+        if key == 0 {
+            break
+        }
+        if (
+            key != c::KEY_M
+            && key != c::KEY_F
+            && key != c::KEY_P
+            && key != c::KEY_ESCAPE
+            && key != c::KEY_F11
+        ) {
+            input.press = true
+            a.device = c::DEVICE_COMPUTER
+        }
+    }
+    if c::IsKeyPressed(c::KEY_F) {
+        a.fps_on = !a.fps_on
+    }
+    if c::IsKeyPressed(c::KEY_M) {
+        a.muted = !a.muted
+        a.sound_set()
+    }
+    input.stop = c::IsKeyPressed(c::KEY_P) || c::IsKeyPressed(c::KEY_ESCAPE)
+    var pads: bool = false
+    for j in 0..<4 {
+        let p: i32 = i32(j)
+        if !c::IsGamepadAvailable(p) {
+            continue
+        }
+        pads = true
+        for b in usize(c::GAMEPAD_BUTTON_LEFT_FACE_UP)..<(
+            usize(c::GAMEPAD_BUTTON_RIGHT_THUMB) + 1
+        ) {
+            if c::IsGamepadButtonPressed(p, i32(b)) {
+                input.press = true
+                a.device = c::DEVICE_PAD
+            }
+        }
+        let sx: f32 = c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_LEFT_X)
+        let sy: f32 = -c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_LEFT_Y)
+        let l: f32 = math::sqrt(sx * sx + sy * sy)
+        if l > 0.18 {
+            a.device = c::DEVICE_PAD
+            let k: f32 = clamp01((l - 0.18) / 0.77) / l
+            input.mx += sx * k
+            input.my += sy * k
+        }
+        input.mx += f32(
+            flag(c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
+            - flag(c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_FACE_LEFT))
+        )
+        input.my += f32(
+            flag(c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_FACE_UP))
+            - flag(c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_FACE_DOWN))
+        )
+        input.fire = (
+            input.fire
+            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
+            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_RIGHT_TRIGGER_1)
+            || c::GetGamepadAxisMovement(p, c::GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.3
+        )
+        input.dash = (
+            input.dash
+            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)
+            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_RIGHT_FACE_LEFT)
+            || c::IsGamepadButtonDown(p, c::GAMEPAD_BUTTON_LEFT_TRIGGER_1)
+        )
+        input.go = (
+            input.go
+            || c::IsGamepadButtonPressed(p, c::GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
+            || (title && c::IsGamepadButtonPressed(p, c::GAMEPAD_BUTTON_MIDDLE_RIGHT))
+        )
+        input.stop = (
+            input.stop
+            || c::IsGamepadButtonPressed(p, c::GAMEPAD_BUTTON_MIDDLE_RIGHT)
+            || c::IsGamepadButtonPressed(p, c::GAMEPAD_BUTTON_MIDDLE_LEFT)
+        )
+    }
+    let dx: i32 = flag(input.mx > 0.5) - flag(input.mx < -0.5)
+    var dy: i32 = flag(input.my < -0.5) - flag(input.my > 0.5)
+    let nav: i32 = dx * 3 + dy
+    if choosing && nav != 0 && nav != a.nav {
+        if dx != 0 {
+            dy = 0
+        }
+        let item: i32 = swarm_choice_step(a.view_w, a.view_h, a.paused, a.selection(), dx, dy)
+        a->select_item(item)
+    }
+    a.nav = nav
+    if !pads && a.device == c::DEVICE_PAD {
+        a.device = c::DEVICE_COMPUTER
+    }
+}
+
+#c(thread_bound)
+fn (a: mut App)->pointer(input: mut Controls, dt: f32, px: f32, py: f32, menu: bool, title: bool) {
+    let x: f32
+    let y: f32
+    let tx: f32
+    let ty: f32
+    let held: bool
+    let mouse: bool
+    if PAGE {
+        x = a.web[0]
+        y = a.web[1]
+        tx = a.web[15]
+        ty = a.web[16]
+        let buttons: i32 = i32(a.web[2])
+        held = (buttons & 1) != 0
+        input.fire = input.fire || a.web[6] > 0.0
+        input.dash = input.dash || (buttons & 2) != 0 || a.web[7] > 0.0
+        input.tap = a.web[3] > 0.0
+        input.stop = input.stop || a.web[20] > 0.0
+        input.mx += a.web[4]
+        input.my += a.web[5]
+        a.web[3] = 0.0
+        a.web[7] = 0.0
+        a.web[20] = 0.0
+        mouse = a.web[14] > 0.0
+    } else {
+        x = f32(c::GetMouseX()) * px
+        y = f32(c::GetMouseY()) * py
+        tx = x
+        ty = y
+        mouse = true
+        held = c::IsMouseButtonDown(c::MOUSE_BUTTON_LEFT)
+        input.dash = input.dash || c::IsMouseButtonDown(c::MOUSE_BUTTON_RIGHT)
+        input.tap = (
+            c::IsMouseButtonPressed(c::MOUSE_BUTTON_LEFT)
+            || c::IsMouseButtonPressed(c::MOUSE_BUTTON_RIGHT)
+        )
+        if input.tap {
+            a.device = c::DEVICE_COMPUTER
+        }
+    }
+    // Only a short click pauses. Holding in the corner still charges.
+    let corner: c::HudBox = pause_button(a.view_w, a.view_h, a.web[21], a.web[22])
+    let over: bool = (
+        swarm_corner_shown(i32(a.hud[HUD_PHASE]), a.zen(), a.intro > 0.0, a.paused)
+        && hit_box(corner, x, y)
+    )
+    if input.tap && over && hit_box(corner, tx, ty) {
+        input.tap = false
+        a.corner_t = 0.0001
+    }
+    if a.corner_t > 0.0 {
+        a.corner_t += dt
+        if !held {
+            input.stop = input.stop || over
+            a.corner_t = 0.0
+        } else if a.corner_t > 0.35 {
+            a.corner_t = 0.0
+        }
+    }
+    input.fire = input.fire || (held && a.corner_t == 0.0)
+    let moved: f32 = math::abs(x - a.mouse_x) + math::abs(y - a.mouse_y)
+    var hand: bool = over
+    if title || a.paused {
+        let boxes: [5]c::HudBox = menu_buttons(a.view_w, a.view_h, a.paused)
+        for j in 0..<boxes.len() {
+            if !a.paused && j >= 2 {
+                break
+            }
+            if hit_box(boxes[j], x, y) {
+                hand = true
+                if mouse && a.mouse_any && moved > 0.0 {
+                    a->select_item(i32(j))
+                }
+            }
+            if input.tap && hit_box(boxes[j], tx, ty) {
+                a->select_item(i32(j))
+                input.go = true
+            }
+        }
+    } else {
+        input.go = input.go || input.tap
+    }
+    input.press = input.press || input.tap
+    hand = mouse && hand
+    if hand != a.hand {
+        a.hand = hand
+        if PAGE {
+            c::web_cursor(flag(hand))
+        } else if hand {
+            c::SetMouseCursor(c::MOUSE_CURSOR_POINTING_HAND)
+        } else {
+            c::SetMouseCursor(c::MOUSE_CURSOR_DEFAULT)
+        }
+    }
+    let aim: [2]f32 = a.show.renderer.lens.unproject(x, y)
+    input.ax = aim[0]
+    input.ay = aim[1]
+    if mouse {
+        if a.mouse_any && moved > 2.0 {
+            a.mouse = true
+            if a.device == c::DEVICE_PAD {
+                a.device = c::DEVICE_COMPUTER
+            }
+            a.key_x = 0.0
+            a.key_y = 0.0
+        }
+        a.mouse_any = true
+        a.mouse_x = x
+        a.mouse_y = y
+    }
+    if input.mx != 0.0 || input.my != 0.0 {
+        a.mouse = false
+    } else if a.mouse && !menu {
+        let dx: f32 = aim[0] - a.ship_x
+        let dy: f32 = aim[1] - a.ship_y
+        let d: f32 = math::sqrt(dx * dx + dy * dy)
+        let z: f32 = math::clamp(a.hud[HUD_CAM_ZOOM], 0.25, 1.2)
+        let k: f32 = clamp01((d * z - 0.7) / 5.5)
+        if d > 0.01 {
+            input.mx = dx / d * k
+            input.my = dy / d * k
+        }
+    }
+}
+
+#c(thread_bound)
+fn (a: mut App)->controls(px: f32, py: f32, dt: f32) Controls {
+    var input = Controls{ .. }
+    let phase: u32 = u32(a.hud[HUD_PHASE])
+    let menu: bool = phase != PHASE_HERD && phase != PHASE_CHAIN
+    let title: bool = phase == PHASE_TITLE
+    if !PAGE {
+        let focused: bool = c::IsWindowFocused()
+        a.focused = a.focused || focused
+        a.away = a.focused && !focused
+        if a.away != a.hidden {
+            a.hidden = a.away
+            a.sound_set()
+        }
+    }
+    a->pause_away()
+    if a.web[8] > 0.0 {
+        a.device = flag(a.web[8] <= 1.0)
+        a.web[8] = 0.0
+    }
+    if !a.opts.offline() {
+        a->keys(mut input, dt, title)
+        a->pointer(mut input, dt, px, py, menu, title)
+    }
+    input.any = (
+        input.go || input.tap || input.fire || input.dash || input.mx != 0.0 || input.my != 0.0
+    )
+    if input.any && a.hidden && !a.away {
+        a.hidden = false
+        a.sound_set()
+    }
+    if !title && (input.stop || a.paused) {
+        if !a.paused {
+            a->pause(true)
+        } else if input.go && a.pick == 1 && !input.stop {
+            a->leave()
+        } else if input.go && a.pick > 1 && !input.stop {
+            let bit: i32 = 1 << (a.pick - 2)
+            a.off ^= bit
+            a.off_new = true
+            a.sound_set()
+            a->save()
+            c::audio_play(c::SND_TICK, 0.5, choose((a.off & bit) != 0, 0.8, 1.3), 0, 0)
+        } else if input.go || input.stop {
+            a->pause(false)
+        }
+        return Controls{ btn: u32(flag(a.kept)) * BTN_FIRE, any: true, .. }
+    }
+    if menu && input.go && a.phase_t > choose(title, 0.15, 0.45) {
+        if title && a.choice != 0 {
+            a->zen_begin(any_seed(), 1)
+        } else {
+            a.start_t = 0.12
+        }
+    }
+    // A press that starts a round or skips its intro must not start a charge.
+    a.fire_lock = input.fire && (a.fire_lock || a.intro > 0.0 || menu)
+    a.dash_lock = input.dash && (a.dash_lock || a.intro > 0.0 || menu)
+    input.fire = input.fire && !a.fire_lock && !menu
+    if a.kept {
+        if input.fire || phase != PHASE_HERD {
+            a.kept = false
+        } else {
+            input.fire = true
+        }
+    }
+    let l: f32 = math::sqrt(input.mx * input.mx + input.my * input.my)
+    if l > 1.0 {
+        input.mx /= l
+        input.my /= l
+    }
+    if input.fire {
+        input.btn |= BTN_FIRE
+    }
+    if input.dash && !a.dash_lock && !menu {
+        input.btn |= BTN_DASH
+    }
+    if a.start_t > 0.0 {
+        input.btn |= BTN_START
+    }
+    if a.opts.auto_play {
+        input.btn |= BTN_AUTO
+    }
+    a.sent = input.btn
+    return input
+}

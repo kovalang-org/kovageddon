@@ -1,0 +1,153 @@
+import c
+import std::math
+import std::ptr
+
+struct App {
+    opts: Options,
+    game: Game,
+    show: Presentation,
+    hud: [HUD_FLOATS]f32,
+    inst: List<f32>,
+    draw: List<f32>,
+    events: List<f32>,
+    web: [24]f32,
+    times: c::IntroTimes,
+    rank: List<f32> = List<f32>.new(),
+    growing: List<bool> = List<bool>.new(),
+    inst_n: usize = 0,
+    draw_n: usize = 0,
+    held: usize = 0,
+    foes: i32 = 0,
+    time: f32 = 0.0,
+    breath: f32 = 0.0,
+    drain: f32 = 0.0,
+    flash: f32 = 0.0,
+    flash_gap: f32 = 0.0,
+    phase: i32 = -1,
+    phase_t: f32 = 0.0,
+    paused: bool = false,
+    muted: bool = false,
+    fire_lock: bool = false,
+    dash_lock: bool = false,
+    audio_ok: bool = false,
+    start_t: f32 = 0.0,
+    device: i32 = 0,
+    mouse: bool = false,
+    mouse_any: bool = false,
+    mouse_x: f32 = 0.0,
+    mouse_y: f32 = 0.0,
+    ship_x: f32 = 0.0,
+    ship_y: f32 = 0.0,
+    key_x: f32 = 0.0,
+    key_y: f32 = 0.0,
+    intro: f32 = 0.0,
+    wide: f32 = 0.0,
+    wide_from: f32 = 0.0,
+    tick: f32 = 0.0,
+    dim: f32 = 1.0,
+    lift: f32 = 0.0,
+    quality: i32 = 0,
+    detail: f32 = 1.0,
+    view_w: i32 = 0,
+    view_h: i32 = 0,
+    best_stage: i32 = 0,
+    best_pct: f32 = 0.0,
+    new_best: bool = false,
+    cpu_ms: f64 = 0.0,
+    frame_ms: f64 = 0.0,
+    game_ms: f64 = 0.0,
+    frames: usize = 0,
+    fps_on: bool = false,
+    fresh: bool = false,
+    choice: i32 = 0,
+    nav: i32 = 0,
+    corner_t: f32 = 0.0,
+    pick: i32 = 0,
+    off: i32 = 0,
+    sent: u32 = 0,
+    kept: bool = false,
+    away: bool = false,
+    hidden: bool = false,
+    off_new: bool = false,
+    focused: bool = false,
+    hand: bool = false,
+    zen_total: f64 = 0.0,
+    zen_unsaved: f64 = 0.0,
+    zen_best: f64 = 0.0,
+    zen_before: f64 = 0.0,
+    zen_seen: f32 = 0.0,
+    best_average: f32 = 0.0,
+    last: f64 = 0.0,
+    shown: i32 = -1,
+    frozen: bool = false,
+    description: String = "",
+    rate: Rate = Rate{ .. },
+}
+
+fn App.new(opts: own Options) App {
+    let seed: u64 = opts.seed
+    var a = App{
+        opts: own opts,
+        game: swarm_new(seed),
+        show: swarm_presentation(u32(seed) +% 1),
+        hud: [HUD_FLOATS]f32.filled(0.0),
+        inst: List<f32>.filled(MAX_INST * 10, 0.0),
+        draw: List<f32>.filled((MAX_INST + 8000) * STRIDE, 0.0),
+        events: List<f32>.filled(MAX_EVENTS * 4, 0.0),
+        web: [24]f32.filled(0.0),
+        times: stage_times(false),
+        ..
+    }
+    a.device = a.opts.device
+    a.fps_on = a.opts.fps
+    a.quality = a.opts.quality
+    if a.opts.stage != 0 {
+        swarm_start_stage(mut a.game, a.opts.stage)
+    } else if a.opts.zen != 0 {
+        var initial: u64 = seed
+        if !a.opts.seeded && !a.opts.offline() && a.opts.at.len() == 0 {
+            initial = any_seed()
+        }
+        let round: u32 = a.opts.zen
+        a->zen_begin(initial, round)
+    }
+    a->metrics()
+    return a
+}
+
+fn (a: mut App)->metrics() {
+    swarm_hud(a.game, ptr::of(mut a.hud[0]), u64(HUD_FLOATS))
+}
+
+fn (a: App).zen() bool {
+    return a.hud[HUD_MODE] == 1.0
+}
+
+fn (a: mut App)->zen_begin(seed: u64, round: u32) {
+    swarm_start_zen(mut a.game, seed, math::max(1, round))
+    a.zen_seen = 0.0
+    a.fresh = true
+}
+
+fn (a: mut App)->zen_count() {
+    let phase: u32 = u32(a.hud[HUD_PHASE])
+    if !a.zen() || (phase != PHASE_CHAIN && phase != PHASE_CLEARED) {
+        a.zen_seen = 0.0
+        a.zen_before = a.zen_best
+        return
+    }
+    let chain: f32 = a.hud[HUD_CHAIN]
+    if chain > a.zen_seen {
+        a.zen_total += f64(chain - a.zen_seen)
+        a.zen_unsaved += f64(chain - a.zen_seen)
+        a.zen_seen = chain
+    }
+    if phase == PHASE_CLEARED {
+        a.zen_best = math::max(a.zen_best, f64(chain))
+    }
+}
+
+#c(never_blocks)
+fn any_seed() u64 {
+    return (u64(c::GetRandomValue(0, 2147483647)) << 32) | u64(c::GetRandomValue(0, 2147483647))
+}

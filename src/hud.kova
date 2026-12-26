@@ -1,6 +1,5 @@
 import c
 import std::math
-import std::ptr
 
 struct Counter {
     phase: i32 = -1,
@@ -154,11 +153,11 @@ fn pause_button(w: i32, h: i32, left: f32, top: f32) c::HudBox {
     return bounds(left + u * 2.6, top + u * 2.6, u * 6.0, u * 6.0)
 }
 
-export c fn swarm_corner_shown(phase: i32, zen: bool, in_intro: bool, paused: bool) bool {
+fn swarm_corner_shown(phase: i32, zen: bool, in_intro: bool, paused: bool) bool {
     return !paused && phase != i32(PHASE_TITLE) && (zen || !in_intro)
 }
 
-export c fn swarm_choice_step(w: i32, h: i32, paused: bool, at: i32, dx: i32, dy: i32) i32 {
+fn swarm_choice_step(w: i32, h: i32, paused: bool, at: i32, dx: i32, dy: i32) i32 {
     if !paused {
         if dx > 0 || dy > 0 {
             return 1
@@ -191,40 +190,6 @@ export c fn swarm_choice_step(w: i32, h: i32, paused: bool, at: i32, dx: i32, dy
         return 1
     }
     return 0
-}
-
-export c fn swarm_buttons(w: i32, h: i32, paused: bool, out: AnyPtr) i32 {
-    let dst: Ptr<c::HudBox> = ptr::cast(out)
-    ptr::copy(dst, menu_buttons(w, h, paused))
-    if paused {
-        return 5
-    }
-    return 2
-}
-
-export c fn swarm_pause_button(w: i32, h: i32, left: f32, top: f32, out: AnyPtr) {
-    let dst: Ptr<c::HudBox> = ptr::cast(out)
-    ptr::write(dst, pause_button(w, h, left, top))
-}
-
-export c fn swarm_target_passed(p: Presentation) bool {
-    return p.ink.counter.now
-}
-
-export c fn swarm_draw_hud(p: mut Presentation, out: AnyPtr, frame: AnyPtr, metrics: []f32) i32 {
-    let dst: Ptr<c::HudSeg> = ptr::cast(out)
-    let src: Ptr<c::HudIn> = ptr::cast(frame)
-    let input: c::HudIn = ptr::read(src)
-    let times: ?Ptr<c::IntroTimes> = input.times
-    if times == null {
-        return 0
-    }
-    let fps: String = ptr::read_string(input.fps) ?? ""
-    p.ink.strokes->keep_first(0)
-    p.ink.accent = p.world.accent()
-    p.ink->hud_build(input, metrics, ptr::read(times), fps)
-    ptr::copy(dst, p.ink.strokes)
-    return i32(p.ink.strokes.len())
 }
 
 // Scan-convert the five convex paths of the Kova emblem.

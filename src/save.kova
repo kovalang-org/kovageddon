@@ -1,0 +1,163 @@
+import c
+import std::math
+import std::ptr
+
+// Keep the original file and page keys so old scores survive upgrades.
+struct Scores {
+    stage: i32 = 0,
+    percent: f64 = 0.0,
+    average: f64 = 0.0,
+    total: f64 = 0.0,
+    best: f64 = 0.0,
+    off: i32 = 0,
+}
+
+#c(thread_bound)
+fn scores_path(old: bool) String {
+    let home: String = ptr::read_string(c::getenv("HOME")) ?? "."
+    var dir = "${home}/.local/share"
+    if !old {
+        match i32(c::SAVE_OS) {
+            1 => dir = "${home}/Library/Application Support/Kovageddon"
+            2 => {
+                let base: String = ptr::read_string(c::getenv("APPDATA")) ?? "."
+                dir = "${base}/Kovageddon"
+            }
+            _ => {
+                let data: String = ptr::read_string(c::getenv("XDG_DATA_HOME")) ?? ""
+                if data != "" {
+                    dir = data.clone()
+                }
+            }
+        }
+    }
+    let path: ?ptr::CString = ptr::CString.from(dir.clone())
+    if path != null && !old && !c::DirectoryExists(path) {
+        c::MakeDirectory(path)
+    }
+    return "${dir}/swarm-best"
+}
+
+#c(thread_bound)
+fn read_scores(path: String) ?String {
+    let file: ?ptr::CString = ptr::CString.from(path.clone())
+    if file == null || !c::FileExists(file) {
+        return null
+    }
+    let raw: ?Ptr<u8> = c::LoadFileText(file)
+    if raw == null {
+        return null
+    }
+    let text: ?String = ptr::read_string(raw)
+    c::UnloadFileText(raw)
+    return text
+}
+
+#c(thread_bound)
+fn Scores.load() ?Scores {
+    var v = Scores{ .. }
+    if PAGE {
+        var d: [5]f64 = [5]f64.filled(0.0)
+        if c::web_load(mut d) == 0 {
+            return null
+        }
+        v.stage = i32(d[0] / 1000.0)
+        v.percent = d[0] - f64(v.stage) * 1000.0
+        v.average = d[1]
+        v.total = d[2]
+        v.best = d[3]
+        v.off = i32(d[4])
+    } else {
+        var text: ?String = read_scores(scores_path(false))
+        if text == null && i32(c::SAVE_OS) == 1 {
+            text = read_scores(scores_path(true))
+        }
+        if text == null {
+            return v
+        }
+        var d: [6]f64 = [6]f64.filled(0.0)
+        var n: usize = 0
+        for word in text.words() {
+            let number: ?f64 = f64.parse(word)
+            if number == null {
+                break
+            }
+            d[n] = number
+            n += 1
+            if n == 6 {
+                break
+            }
+        }
+        if n >= 2 {
+            v.stage = i32(d[0])
+            v.percent = d[1]
+        }
+        if n >= 5 {
+            v.average = d[2]
+            v.total = d[3]
+            v.best = d[4]
+            v.off = i32(d[5])
+        }
+    }
+    return v
+}
+
+#c(thread_bound)
+fn (v: Scores).store() bool {
+    if PAGE {
+        let d: [5]f64 = [f64(v.stage) * 1000.0 + v.percent, v.average, v.total, v.best, f64(v.off)]
+        return c::web_store(d) != 0
+    }
+    let name: String = scores_path(false)
+    let tmp: ?ptr::CString = ptr::CString.from("${name}.new")
+    let path: ?ptr::CString = ptr::CString.from(own name)
+    if tmp == null || path == null {
+        return false
+    }
+    let text: String = "${v.stage} ${v.percent:.3}\n${v.average:.3} ${v.total:.0} ${v.best:.0}\n${v.off}\n"
+    let file: ?Ptr<c::FILE> = c::fopen(tmp, "wb")
+    if file == null {
+        return false
+    }
+    let n: usize = c::fwrite(text.bytes(), 1, text.len(), file)
+    return c::fclose(file) == 0 && n == text.len() && c::rename(tmp, path) == 0
+}
+
+// Another tab may have raised a score. Only add what hasn't been saved.
+fn (a: mut App)->save() {
+    if a.opts.offline() || a.opts.at.len() > 0 || a.opts.auto_play || a.opts.bench > 0 {
+        return
+    }
+    var v: ?Scores = Scores.load()
+    if v == null {
+        return
+    }
+    if a.best_stage > v.stage || (a.best_stage == v.stage && f64(a.best_pct) > v.percent) {
+        v.stage = a.best_stage
+        v.percent = f64(a.best_pct)
+    }
+    v.average = math::max(v.average, f64(a.best_average))
+    v.total += a.zen_unsaved
+    v.best = math::max(v.best, a.zen_best)
+    if a.off_new {
+        v.off = 8 | a.off
+    }
+    if !v.store() {
+        return
+    }
+    if v.off != 0 {
+        a.off = v.off & 7
+    }
+    a.off_new = false
+    a.best_stage = v.stage
+    a.best_pct = f32(v.percent)
+    a.best_average = f32(v.average)
+    a.zen_total = v.total
+    a.zen_unsaved = 0.0
+    a.zen_best = v.best
+}
+
+fn (a: mut App)->keep() {
+    a.zen_best = math::max(a.zen_best, f64(a.zen_seen))
+    a->save()
+}

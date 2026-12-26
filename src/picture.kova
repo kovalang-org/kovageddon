@@ -3,7 +3,6 @@
 import c
 import std
 import std::math
-import std::ptr
 
 const STRIDE: usize = 12
 const FIRE: i32 = 10
@@ -40,8 +39,7 @@ fn brightness(row: []f32) f32 {
 }
 
 // Prefer lots of fire, with much of the swarm still around it.
-#c(never_blocks)
-fn (p: mut Picture)->watch(r: Renderer, rows: []f32, view: c::View, fallback: bool) {
+fn (p: mut Picture)->watch(r: Renderer, fx: c::FxOut, rows: []f32, view: c::View, fallback: bool) {
     let count: usize = rows.len() / STRIDE
     var weight: f32 = 0.0
     var x: f32 = 0.0
@@ -98,13 +96,12 @@ fn (p: mut Picture)->watch(r: Renderer, rows: []f32, view: c::View, fallback: bo
     p.view = view
     p.rows->keep_first(0)
     p.rows->append(rows)
-    p.effects = c::effects_now()
+    p.effects = fx
     p.effects.hits = 0
     r.keep_waves()
     p.keeps += 1
 }
 
-#c(thread_bound)
 fn (p: mut Picture)->draw(r: mut Renderer, world: World, hud: []f32, total: f64) {
     p.lettering.strokes->keep_first(0)
     p.lettering->hud_picture(c::PICTURE_W, c::PICTURE_H, hud, total)
@@ -124,10 +121,10 @@ fn (p: mut Picture)->draw(r: mut Renderer, world: World, hud: []f32, total: f64)
     r->picture(v, p.rows, p.lettering.strokes, world, mut p.effects)
 }
 
-#c(thread_bound)
 fn (p: mut Picture)->step(
     r: mut Renderer,
     world: World,
+    fx: c::FxOut,
     hud: []f32,
     total: f64,
     rows: []f32,
@@ -152,7 +149,7 @@ fn (p: mut Picture)->step(
         }
     }
     if phase == PHASE_CHAIN {
-        p->watch(r, rows, view, false)
+        p->watch(r, fx, rows, view, false)
     }
     if !result {
         return null
@@ -164,7 +161,7 @@ fn (p: mut Picture)->step(
                 return null
             }
             if p.rows.len() == 0 {
-                p->watch(r, rows, view, true)
+                p->watch(r, fx, rows, view, true)
             }
             r->picture_open()
             p.state = Capture.Open
@@ -187,29 +184,4 @@ fn (p: mut Picture)->step(
         Capture.Done => {}
     }
     return null
-}
-
-#c(thread_bound)
-export c fn swarm_picture(
-    p: mut Presentation,
-    hud: []f32,
-    total: f64,
-    rows: []f32,
-    camera: AnyPtr,
-    dt: f32,
-) {
-    let view: Ptr<c::View> = ptr::cast(camera)
-    p.picture.lettering.accent = p.world.accent()
-    let pixels: ?List<u8> = p.picture->step(
-        mut p.renderer,
-        p.world,
-        hud,
-        total,
-        rows,
-        ptr::read(view),
-        dt,
-    )
-    if pixels != null {
-        c::picture_ready(pixels, p.picture.keeps)
-    }
 }

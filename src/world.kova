@@ -84,7 +84,7 @@ struct Presentation {
     world: World = World{ .. },
 }
 
-export c fn swarm_presentation(seed: u32) Presentation {
+fn swarm_presentation(seed: u32) Presentation {
     let graphics: Renderer!GraphicsError = Renderer.open()
     if graphics.error != null {
         panic("cannot load shaders")
@@ -94,19 +94,6 @@ export c fn swarm_presentation(seed: u32) Presentation {
         picture: Picture.new(),
         renderer: own graphics,
         ..
-    }
-}
-
-export c fn swarm_close(p: own Presentation) {}
-
-export c fn swarm_world(p: mut Presentation, palette: i32, dt: f32, out: mut []f32) {
-    p.world->step(palette, dt)
-    var at: usize = 0
-    for colour in p.world.colours {
-        for channel in colour {
-            out[at] = channel
-            at += 1
-        }
     }
 }
 

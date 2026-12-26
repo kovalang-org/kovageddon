@@ -1,6 +1,5 @@
 import c
 import std::math
-import std::ptr
 
 const TRAIL: usize = 40
 
@@ -165,55 +164,4 @@ fn (r: mut Renderer)->draw_shapes(mirror: bool, v: c::View) {
         r.instances(r.first[k])
         c::glDrawArraysInstanced(c::GL_TRIANGLES, mesh.first, mesh.count, i32(r.seen[k]))
     }
-}
-
-export c fn swarm_plane(p: Presentation, x: f32, y: f32, out: mut []f32) {
-    out[0..<2] = p.renderer.lens.unproject(x, y)
-}
-
-export c fn swarm_trails(p: mut Presentation) {
-    p.renderer.ribbon.n = 0
-}
-
-#c(thread_bound)
-export c fn swarm_time(p: Presentation, out: mut []f64) {
-    var before: u64 = c::query_result(p.renderer.marks[0])
-    for i in 0..<10 {
-        let after: u64 = c::query_result(p.renderer.marks[i + 1])
-        out[i] = f64(after - before) / 1e6
-        before = after
-    }
-}
-
-#c(thread_bound)
-export c fn swarm_png(p: Presentation, path: Ptr<u8>) {
-    var pixels: List<u8> = p.renderer.screen.pixels(0)
-    c::write_png(mut pixels, path, p.renderer.screen.w, p.renderer.screen.h)
-}
-
-#c(thread_bound)
-export c fn swarm_screen(
-    p: mut Presentation,
-    camera: AnyPtr,
-    w: i32,
-    h: i32,
-    quality: i32,
-    rows: []f32,
-    image: bool,
-    timed: bool,
-) {
-    let view: Ptr<c::View> = ptr::cast(camera)
-    let v: c::View = ptr::read(view)
-    let r: mut Renderer = mut p.renderer
-    r.timed = timed
-    if r.screen->resize(w, h, quality, r.hdr) {
-        let desc: ?ptr::CString = ptr::CString.from(r.screen.describe(r.hdr))
-        if desc != null {
-            c::describe_gpu(desc)
-        }
-    }
-    r.lens = Lens.look(v, f32(w), f32(h), f32(r.screen.sh))
-    var fx: c::FxOut = c::effects_now()
-    r->frame(v, rows, p.ink.strokes, p.world, mut fx, image, false)
-    c::effects_show(fx)
 }

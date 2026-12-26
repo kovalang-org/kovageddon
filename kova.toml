@@ -3,4 +3,4 @@ version = "0.1.0"
 
 [c]
 libs = ["raylib", "GL"]
-sources = ["platform/main.c", "platform/audio.c"]
+sources = ["platform/page.c", "platform/audio.c"]

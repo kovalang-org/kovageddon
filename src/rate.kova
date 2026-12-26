@@ -1,0 +1,114 @@
+import std::math
+
+// A chain has a separate budget: switch during the flash. If two drops
+// don't buy any time, drawing isn't the bottleneck. Restore them and stop.
+struct Rate {
+    sum: f64 = 0.0,
+    before: f64 = 0.0,
+    budget: f64 = 16.666666666666668,
+    low: f64 = 1e9,
+    n: i32 = 0,
+    settle: i32 = 60,
+    useless: i32 = 0,
+    level: [2]i32 = [0, 0],
+    was: bool = false,
+    stop: bool = false,
+    worst: f64 = 0.0,
+    frames: i32 = 0,
+    over: i32 = 0,
+    fps: f64 = 0.0,
+    t: f64 = 0.0,
+    fps_worst: f64 = 0.0,
+    blast_ms: f64 = 0.0,
+    blast_fps: f64 = 0.0,
+    blast_worst: f64 = 0.0,
+}
+
+fn (r: Rate).caption(quality: i32) String {
+    var text = "${r.fps:.0} FPS  WORST ${r.fps_worst:.0} MS  QUALITY ${quality}"
+    if r.blast_ms > 0.0 {
+        text->append("  BLAST ${r.blast_fps:.0} FPS, WORST ${r.blast_worst:.0} MS")
+    }
+    return text
+}
+
+fn (a: mut App)->adapt(ms: f64) {
+    let chain: bool = u32(a.hud[HUD_PHASE]) == PHASE_CHAIN
+    let r: mut Rate = mut a.rate
+    r.t += ms
+    r.worst = math::max(r.worst, ms)
+    r.frames += 1
+    if r.t >= 500.0 {
+        r.fps = 1000.0 * f64(r.frames) / r.t
+        r.fps_worst = r.worst
+        r.t = 0.0
+        r.worst = 0.0
+        r.frames = 0
+    }
+    var k: usize = 0
+    if chain {
+        k = 1
+        if r.over == 0 {
+            r.blast_worst = 0.0
+            r.blast_ms = 0.0
+        }
+        r.over += 1
+        r.blast_ms += ms
+        r.blast_worst = math::max(r.blast_worst, ms)
+        r.blast_fps = 1000.0 * f64(r.over) / r.blast_ms
+    } else {
+        r.over = 0
+    }
+    if a.opts.fixed || ms > 250.0 {
+        return
+    }
+    if chain != r.was {
+        r.was = chain
+        r.level[1] = math::max(r.level[0], r.level[1])
+        r.sum = 0.0
+        r.before = 0.0
+        r.n = 0
+        r.settle = math::max(r.settle, 3)
+    }
+    a.quality = r.level[k]
+    a.detail = 1.0 - 0.15 * f32(a.quality)
+    if r.settle > 0 {
+        r.settle -= 1
+        return
+    }
+    r.sum += math::min(ms, 60.0)
+    r.n += 1
+    if r.n < 20 {
+        return
+    }
+    let avg: f64 = r.sum / f64(r.n)
+    r.sum = 0.0
+    r.n = 0
+    if avg < r.low {
+        r.low = avg
+        r.budget = math::clamp(avg, 1000.0 / 120.0, 1000.0 / 60.0)
+    }
+    if r.stop {
+        return
+    }
+    if r.before > 0.0 {
+        if avg > r.before * 0.94 {
+            r.useless += 1
+        } else {
+            r.useless = 0
+        }
+    }
+    r.before = 0.0
+    var limit: f64 = 1000.0 / 60.0
+    if r.level[k] < 2 {
+        limit = r.budget
+    }
+    if r.useless >= 2 {
+        r.level[k] = math::max(0, r.level[k] - 2)
+        r.stop = true
+    } else if avg > limit * 1.12 && r.level[k] < 5 {
+        r.before = avg
+        r.level[k] += 1
+        r.settle = 6
+    }
+}

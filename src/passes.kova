@@ -189,7 +189,8 @@ fn (renderer: mut Renderer)->draw_scene(view: View, world: World) {
     c::glViewport(0, 0, renderer.screen.sw, renderer.screen.sh)
     c::glClearColor(0, 0, 0, 0)
     c::glClear(c::GL_COLOR_BUFFER_BIT | c::GL_DEPTH_BUFFER_BIT)
-    // Front to back, so that what is hidden isn't shaded. Layers don't meet in depth: each has its own slice of the range.
+    // Front to back, so that what is hidden isn't shaded. Layers don't meet in depth: each has its
+    // own slice of the range.
     c::glEnable(c::GL_DEPTH_TEST)
     c::glDepthFunc(c::GL_LEQUAL)
     c::glDisable(c::GL_BLEND)
@@ -291,7 +292,8 @@ fn (renderer: mut Renderer)->draw_scene(view: View, world: World) {
 
     renderer->mark(6)
 
-    // What is left has no depth and no edges: blending it over the resolved picture gives the same, at one sample a pixel.
+    // What is left has no depth and no edges: blending it over the resolved picture gives the same,
+    // at one sample a pixel.
     if renderer.screen.ms_fbo != 0 {
         c::glBindFramebuffer(c::GL_READ_FRAMEBUFFER, renderer.screen.ms_fbo)
         c::glBindFramebuffer(c::GL_DRAW_FRAMEBUFFER, renderer.screen.scene.fbo)

@@ -1,5 +1,5 @@
-// Zen: one generated swarm after another, for ever. Nothing can be lost, so nothing here has to be fair,
-// only different from the swarm before and possible to gather.
+// Zen: one generated swarm after another, for ever. Nothing can be lost, so nothing here has to be
+// fair, only different from the swarm before and possible to gather.
 
 import std::math
 
@@ -43,8 +43,8 @@ const SIZE: [6][2]f32 = [
     [8000.0, 10000.0],
 ]
 
-// The swarm in place `n` of an endless run through `kinds` things in shuffled order, never the same twice in a row.
-// `kinds` is 3 to 8: with fewer, the swap would move the last one too.
+// The swarm in place `n` of an endless run through `kinds` things in shuffled order, never the same
+// twice in a row. `kinds` is 3 to 8: with fewer, the swap would move the last one too.
 fn shuffled(seed: u64, salt: u64, n: u32, kinds: u32) u32 {
     let block: u32 = n / kinds
     var order: [8]u32 = shuffle(seed, salt, block, kinds)

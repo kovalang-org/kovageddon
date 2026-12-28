@@ -22,8 +22,8 @@ struct View {
     player_on: bool = false,
 }
 
-// During the intro, drift in from a view of the entire disc. On short
-// portrait screens the camera also lifts to clear the words below it.
+// During the intro, drift in from a view of the entire disc. On short portrait screens the camera
+// also lifts to clear the words below it.
 #c(never_blocks)
 fn (app: mut App)->wide_view(view: mut View, zoom: f32, w: f32, h: f32) {
     let t: f32 = app.times.all - app.intro

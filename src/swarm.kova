@@ -118,7 +118,8 @@ pub struct Game {
     seed: u64,
     // The title's demonstration: the bot plays and nothing counts.
     demo: bool,
-    // Generated swarms for ever, from their own seed; what they came to so far, and the biggest of them.
+    // Generated swarms for ever, from their own seed; what they came to so far, and the biggest of
+    // them.
     zen: bool,
     zen_seed: u64,
     zen_kills: u64,
@@ -242,7 +243,8 @@ fn (g: mut Game)->begin(stage: u32, demo: bool) {
     g.total = u32(g.crowd.n)
 }
 
-// An empty arena for the plan in place, and everything about the player and the last swarm forgotten.
+// An empty arena for the plan in place, and everything about the player and the last swarm
+// forgotten.
 fn (g: mut Game)->reset(stage: u32, demo: bool, seed: u64) {
     g.demo = demo
     g.stage = stage

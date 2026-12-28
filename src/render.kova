@@ -53,8 +53,8 @@ struct Renderer {
     marks: [11]u32,
 }
 
-// Group by mesh. The visible instances at the start of each group draw
-// geometry; even the others can contribute to lighting and waves.
+// Group by mesh. The visible instances at the start of each group draw geometry; even the others
+// can contribute to lighting and waves.
 fn (r: mut Renderer)->sort(rows: []f32) {
     let n: usize = rows.len() / STRIDE
     if r.sorted.len() < rows.len() || r.sorted.len() == 0 {

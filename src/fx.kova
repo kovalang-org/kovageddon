@@ -36,8 +36,8 @@ struct Ring {
     tint: Tint,
 }
 
-// Everything that is only for the eye. It has its own random stream, so a change to the
-// effects never changes the game.
+// Everything that is only for the eye. It has its own random stream, so a change to the effects
+// never changes the game.
 struct Fx {
     rng: Rng,
     sparks: List<Spark>,
@@ -85,8 +85,8 @@ fn (fx: mut Fx)->ring(x: f32, y: f32, speed: f32, span: f32, strength: f32, tint
 }
 
 // Throws up to `want` sparks, fewer as the budget runs out, so a huge chain thins out evenly
-// instead of going dark halfway. Most are small and quick; one in nine is a large slow ember.
-// They carry on some of the way the victim was going.
+// instead of going dark halfway. Most are small and quick; one in nine is a large slow ember. They
+// carry on some of the way the victim was going.
 fn (fx: mut Fx)->burst(
     x: f32,
     y: f32,

@@ -99,8 +99,8 @@ fn (t: mut Target)->release() {
     }
 }
 
-// Everything whose size depends on the screen. The share picture has its own
-// set so that taking one cannot resize the live scene.
+// Everything whose size depends on the screen. The share picture has its own set so that taking one
+// cannot resize the live scene.
 struct Surface {
     scene: Target = Target{ .. },
     out: Target = Target{ .. },

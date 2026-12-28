@@ -1,5 +1,5 @@
-// A single buffer for the ship, enemies, pickup, debris and backdrop. Each
-// vertex has a position, an outward normal and distances to three edges.
+// A single buffer for the ship, enemies, pickup, debris and backdrop. Each vertex has a position,
+// an outward normal and distances to three edges.
 import c
 import std::math
 

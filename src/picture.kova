@@ -1,5 +1,5 @@
-// Keep just the winning frame's instances while the chain is running. Render it
-// once with its own camera, spreading the work over the quiet result frames.
+// Keep just the winning frame's instances while the chain is running. Render it once with its own
+// camera, spreading the work over the quiet result frames.
 import std
 import std::math
 

@@ -57,8 +57,8 @@ fn (app: App).hear() {
     }
 }
 
-// On a start, take exactly one step. A long frame shouldn't eat into the
-// stage, and the intro needs enemies that have begun to grow.
+// On a start, take exactly one step. A long frame shouldn't eat into the stage, and the intro needs
+// enemies that have begun to grow.
 #c(never_blocks)
 fn (app: mut App)->advance(dt: f32, input: Controls) usize {
     let starts: bool = (input.btn & BTN_START) != 0 || app.previous_phase == null || app.fresh

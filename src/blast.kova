@@ -1,5 +1,5 @@
-// Presentation particles use their own clock and random stream. None feed back
-// into the simulation, so density can change with the rendering budget.
+// Presentation particles use their own clock and random stream. None feed back into the simulation,
+// so density can change with the rendering budget.
 import c
 import std::math
 
@@ -332,8 +332,8 @@ fn (blasts: mut Blasts)->front(
     }
 }
 
-// Draw the random numbers in a fixed order, including the delay before the
-// offset, so a seed reproduces the desktop blast on the page too.
+// Draw the random numbers in a fixed order, including the delay before the offset, so a seed
+// reproduces the desktop blast on the page too.
 fn (blasts: mut Blasts)->satellite(x: f32, y: f32, size: f32, colour: [3]f32, high: bool) {
     let delay: f32
     let span: f32

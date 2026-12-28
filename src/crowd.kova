@@ -301,8 +301,8 @@ fn (c: mut Crowd)->steer(prey: Prey) {
             let d: f32 = math::sqrt(dx * dx + dy * dy) + 0.001
             dx /= d
             dy /= d
-            // Breaking out brings a third of the ring along for good, so waiting inside wins nothing.
-            // The rest follow only while the player is near, and have to be fetched.
+            // Breaking out brings a third of the ring along for good, so waiting inside wins
+            // nothing. The rest follow only while the player is near, and have to be fetched.
             if e.ring && e.id % 3 == 0 && broke_out {
                 e.hunts = true
             }

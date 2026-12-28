@@ -1,8 +1,8 @@
 import std::math
 
-// The player that plays itself. It visits the packs that haven't noticed it, nearest first,
-// winds the crowd it has gathered into a tight ball by circling it, then charges at the edge
-// and lets go when the pack closes in.
+// The player that plays itself. It visits the packs that haven't noticed it, nearest first, winds
+// the crowd it has gathered into a tight ball by circling it, then charges at the edge and lets go
+// when the pack closes in.
 struct Bot {
     dir_x: f32,
     dir_y: f32,

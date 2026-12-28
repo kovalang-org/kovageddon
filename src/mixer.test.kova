@@ -1,8 +1,8 @@
 import c
 import std::testing
 
-// Cross the wrap twice. A burst may lose its newest notes, never overwrite
-// unread ones, and cannot prevent mute from taking effect on the next pull.
+// Cross the wrap twice. A burst may lose its newest notes, never overwrite unread ones, and cannot
+// prevent mute from taking effect on the next pull.
 #c(never_blocks)
 test "a full audio queue preserves order and does not lose mute" {
     var mixer = Mixer.new()

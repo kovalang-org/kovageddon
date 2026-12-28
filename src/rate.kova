@@ -1,7 +1,7 @@
 import std::math
 
-// A chain has a separate budget: switch during the flash. If two drops
-// don't buy any time, drawing isn't the bottleneck. Restore them and stop.
+// A chain has a separate budget: switch during the flash. If two drops don't buy any time, drawing
+// isn't the bottleneck. Restore them and stop.
 struct Rate {
     sum: f64 = 0.0,
     before: f64 = 0.0,

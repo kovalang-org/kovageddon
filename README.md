@@ -20,7 +20,7 @@ Start in [`src/update.kova`](src/update.kova). Both the desktop loop (`play.kova
 
 The simulation, renderer, controls and [audio mixer](AUDIO.md) are written in [Kova](https://github.com/kovalang-org/kova). Desktop and browser share the code in [`src/`](src), including the [GLSL shaders](src/shaders). [raylib](https://www.raylib.com) provides the window, input and audio stream. [`js.js`](js.js) connects the page to the browser, including touch input, local scores, fullscreen and sharing.
 
-Use [Kova 0.3.2](https://github.com/kovalang-org/kova/releases/tag/v0.3.2). The commands below run from this repository on Linux, with `kova` on the PATH. Use a separate raylib checkout **outside** the game directory for each target: the two builds use different compiler flags but the same object filenames.
+Use [Kova 0.3.3](https://github.com/kovalang-org/kova/releases/tag/v0.3.3). The commands below run from this repository on Linux, with `kova` on the PATH. Use a separate raylib checkout **outside** the game directory for each target: the two builds use different compiler flags but the same object filenames.
 
 ### Desktop
 
